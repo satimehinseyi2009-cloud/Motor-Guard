@@ -1,4 +1,5 @@
 
+import os
 from pathlib import Path
 from datetime import datetime
 
@@ -16,32 +17,67 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 # MOTORGUARD - DATABASE CONFIGURATION
 # ==========================================
 
-# Locate the project root
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-# Create database directory
-DATABASE_DIR = PROJECT_ROOT / "results"
-DATABASE_DIR.mkdir(parents=True, exist_ok=True)
+# Read database URL from environment
+DATABASE_URL = os.getenv("DATABASE_URL")
 
-# SQLite database location
-DATABASE_URL = f"sqlite:///{DATABASE_DIR / 'motorguard.db'}"
+if DATABASE_URL:
+    # Render may provide postgres:// or postgresql://.
+    # Use the psycopg 3 driver installed in requirements.txt.
+    if DATABASE_URL.startswith("postgres://"):
+        DATABASE_URL = DATABASE_URL.replace(
+            "postgres://",
+            "postgresql+psycopg://",
+            1
+        )
+    elif DATABASE_URL.startswith("postgresql://"):
+        DATABASE_URL = DATABASE_URL.replace(
+            "postgresql://",
+            "postgresql+psycopg://",
+            1
+        )
 
-# Create database engine
+    print("MotorGuard: Using PostgreSQL database.")
+
+else:
+    # Local development uses SQLite
+    DATABASE_DIR = PROJECT_ROOT / "results"
+    DATABASE_DIR.mkdir(parents=True, exist_ok=True)
+
+    DATABASE_URL = f"sqlite:///{DATABASE_DIR / 'motorguard.db'}"
+
+    print("MotorGuard: Using local SQLite database.")
+
+# ==========================================
+# DATABASE ENGINE
+# ==========================================
+
+engine_options = {
+    "pool_pre_ping": True
+}
+
+if DATABASE_URL.startswith("sqlite"):
+    engine_options["connect_args"] = {
+        "check_same_thread": False
+    }
+
 engine = create_engine(
     DATABASE_URL,
-    connect_args={"check_same_thread": False}
+    **engine_options
 )
 
-# Create database session
+# ==========================================
+# DATABASE SESSION
+# ==========================================
+
 SessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,
     bind=engine
 )
 
-# Create base class
 Base = declarative_base()
-
 
 # ==========================================
 # PREDICTION HISTORY TABLE
@@ -70,13 +106,11 @@ class Prediction(Base):
         nullable=False
     )
 
-
 # ==========================================
 # CREATE DATABASE TABLES
 # ==========================================
 
 Base.metadata.create_all(bind=engine)
-
 
 # ==========================================
 # DATABASE SESSION DEPENDENCY
