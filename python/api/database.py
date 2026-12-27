@@ -9,22 +9,22 @@ from sqlalchemy import (
     Integer,
     Float,
     String,
-    DateTime
+    DateTime,
+    Boolean,
+    ForeignKey,
 )
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker, relationship
+
 
 # ==========================================
-# MOTORGUARD - DATABASE CONFIGURATION
+# 1. DATABASE CONFIGURATION
 # ==========================================
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-# Read database URL from environment
 DATABASE_URL = os.getenv("DATABASE_URL")
 
 if DATABASE_URL:
-    # Render may provide postgres:// or postgresql://.
-    # Use the psycopg 3 driver installed in requirements.txt.
     if DATABASE_URL.startswith("postgres://"):
         DATABASE_URL = DATABASE_URL.replace(
             "postgres://",
@@ -41,7 +41,6 @@ if DATABASE_URL:
     print("MotorGuard: Using PostgreSQL database.")
 
 else:
-    # Local development uses SQLite
     DATABASE_DIR = PROJECT_ROOT / "results"
     DATABASE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -49,8 +48,9 @@ else:
 
     print("MotorGuard: Using local SQLite database.")
 
+
 # ==========================================
-# DATABASE ENGINE
+# 2. DATABASE ENGINE
 # ==========================================
 
 engine_options = {
@@ -67,8 +67,9 @@ engine = create_engine(
     **engine_options
 )
 
+
 # ==========================================
-# DATABASE SESSION
+# 3. DATABASE SESSION
 # ==========================================
 
 SessionLocal = sessionmaker(
@@ -79,14 +80,68 @@ SessionLocal = sessionmaker(
 
 Base = declarative_base()
 
+
 # ==========================================
-# PREDICTION HISTORY TABLE
+# 4. USER TABLE
+# ==========================================
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    email = Column(
+        String(255),
+        unique=True,
+        index=True,
+        nullable=False
+    )
+
+    hashed_password = Column(
+        String(255),
+        nullable=False
+    )
+
+    is_active = Column(
+        Boolean,
+        default=True,
+        nullable=False
+    )
+
+    created_at = Column(
+        DateTime,
+        default=datetime.utcnow,
+        nullable=False
+    )
+
+    predictions = relationship(
+        "Prediction",
+        back_populates="owner"
+    )
+
+
+# ==========================================
+# 5. PREDICTION HISTORY TABLE
 # ==========================================
 
 class Prediction(Base):
     __tablename__ = "predictions"
 
     id = Column(Integer, primary_key=True, index=True)
+
+    # Each prediction belongs to a user.
+    # Temporarily nullable for the one-time migration.
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True
+    )
+
+    owner = relationship(
+        "User",
+        back_populates="predictions"
+    )
 
     air_temperature = Column(Float, nullable=False)
     process_temperature = Column(Float, nullable=False)
@@ -106,14 +161,16 @@ class Prediction(Base):
         nullable=False
     )
 
+
 # ==========================================
-# CREATE DATABASE TABLES
+# 6. CREATE NEW TABLES
 # ==========================================
 
 Base.metadata.create_all(bind=engine)
 
+
 # ==========================================
-# DATABASE SESSION DEPENDENCY
+# 7. DATABASE SESSION DEPENDENCY
 # ==========================================
 
 def get_db():

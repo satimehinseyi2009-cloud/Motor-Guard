@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 
 import {
@@ -8,21 +8,26 @@ import {
   Cpu,
   FileText,
   Settings,
+  Bell,
+  Search,
   AlertTriangle,
   CheckCircle2,
   Gauge,
+  Thermometer,
+  RotateCw,
   Wrench,
   ArrowUpRight,
   Download,
   Menu,
   X,
   Loader2,
-  TrendingUp,
-  BarChart3,
-  History,
+  LogOut,
+  Lock,
+  User,
+  Mail,
+  Eye,
+  EyeOff,
   RefreshCw,
-  ClipboardList,
-  Search,
 } from "lucide-react";
 
 import {
@@ -35,7 +40,6 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
 } from "recharts";
 
 import "./App.css";
@@ -45,74 +49,195 @@ const API_URL =
 
 
 /* ==========================================
+   AUTHENTICATION SCREEN
+========================================== */
+
+function AuthScreen({
+  mode,
+  setMode,
+  email,
+  setEmail,
+  password,
+  setPassword,
+  loading,
+  error,
+  onSubmit,
+}) {
+  const [showPassword, setShowPassword] = useState(false);
+
+  const isRegister = mode === "register";
+
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+
+        <div className="auth-brand">
+          <div className="auth-logo">
+            <Activity size={26} />
+          </div>
+
+          <div>
+            <h1>MotorGuard</h1>
+            <p>PREDICTIVE INTELLIGENCE</p>
+          </div>
+        </div>
+
+        <h2>
+          {isRegister ? "Create your account" : "Welcome back"}
+        </h2>
+
+        <p>
+          {isRegister
+            ? "Create an account to monitor your machines and manage your assessments."
+            : "Log in to access your machine monitoring dashboard."}
+        </p>
+
+        <form className="auth-form" onSubmit={onSubmit}>
+
+          <div>
+            <label htmlFor="auth-email">Email address</label>
+
+            <div className="auth-input-wrapper">
+              <Mail size={17} />
+
+              <input
+                id="auth-email"
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
+                autoComplete="email"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="auth-password">Password</label>
+
+            <div className="auth-input-wrapper">
+              <Lock size={17} />
+
+              <input
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder={
+                  isRegister ? "At least 8 characters" : "Your password"
+                }
+                autoComplete={
+                  isRegister ? "new-password" : "current-password"
+                }
+                minLength={isRegister ? 8 : 1}
+                maxLength={128}
+                required
+              />
+
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setShowPassword((previous) => !previous)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="error-message" role="alert">
+              <AlertTriangle size={17} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <button type="submit" disabled={loading}>
+            {loading ? (
+              <>
+                <Loader2 size={17} className="spin" />
+                Please wait...
+              </>
+            ) : (
+              isRegister ? "Create account" : "Log in"
+            )}
+          </button>
+
+        </form>
+
+        <div className="auth-switch">
+          {isRegister
+            ? "Already have an account? "
+            : "New to MotorGuard? "}
+
+          <button
+            type="button"
+            onClick={() => setMode(isRegister ? "login" : "register")}
+          >
+            {isRegister ? "Log in" : "Create an account"}
+          </button>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+
+/* ==========================================
    MACHINE HEALTH GAUGE
-   ========================================== */
+========================================== */
 
-function HealthGauge({ probability, prediction }) {
-
-  const percentage = Math.min(
-    100,
-    Math.max(0, Number(probability) * 100)
+function HealthGauge({ failureProbability = 0 }) {
+  const health = Math.max(
+    0,
+    Math.min(100, 100 - failureProbability)
   );
 
-  const riskColor =
-    percentage >= 55
-      ? "#ef4444"
-      : percentage >= 25
-      ? "#f59e0b"
-      : "#22c55e";
-
-  const riskLabel =
-    percentage >= 55
-      ? "HIGH RISK"
-      : percentage >= 25
-      ? "ELEVATED RISK"
-      : "LOW RISK";
+  const riskColor = failureProbability >= 55 ? "#ef4444" : "#22c55e";
 
   return (
     <div className="health-gauge">
 
       <div className="gauge-header">
         <div>
-          <h3>Machine Health Monitor</h3>
-          <p>AI-estimated failure probability</p>
+          <h3>Machine health</h3>
+          <p>Estimated operating condition</p>
         </div>
-        <Gauge size={23} />
+
+        <Gauge size={20} />
       </div>
 
       <div className="gauge-visual">
-
-        <svg viewBox="0 0 200 125" className="gauge-svg">
-
+        <svg
+          className="gauge-svg"
+          viewBox="0 0 200 120"
+          role="img"
+          aria-label={`Estimated machine health ${health.toFixed(0)} percent`}
+        >
           <path
-            d="M 20 110 A 80 80 0 0 1 180 110"
+            d="M 20 100 A 80 80 0 0 1 180 100"
             fill="none"
-            stroke="#26384e"
-            strokeWidth="14"
+            stroke="#26354b"
+            strokeWidth="13"
             strokeLinecap="round"
           />
 
           <path
-            d="M 20 110 A 80 80 0 0 1 180 110"
+            d="M 20 100 A 80 80 0 0 1 180 100"
             fill="none"
             stroke={riskColor}
-            strokeWidth="14"
+            strokeWidth="13"
             strokeLinecap="round"
             pathLength="100"
-            strokeDasharray={`${percentage} 100`}
-            style={{
-              transition: "stroke-dasharray 0.8s ease",
-              filter: `drop-shadow(0 0 5px ${riskColor}55)`,
-            }}
+            strokeDasharray={`${health} 100`}
           />
-
         </svg>
 
         <div className="gauge-center">
-          <strong>{percentage.toFixed(2)}%</strong>
-          <span>FAILURE RISK</span>
+          <strong>{health.toFixed(0)}%</strong>
+          <span>HEALTH</span>
         </div>
-
       </div>
 
       <div className="gauge-risk-label">
@@ -120,15 +245,14 @@ function HealthGauge({ probability, prediction }) {
           className="risk-indicator"
           style={{ background: riskColor }}
         />
+
         <strong style={{ color: riskColor }}>
-          {riskLabel}
+          {failureProbability >= 55 ? "HIGH RISK" : "NORMAL RANGE"}
         </strong>
       </div>
 
       <p className="gauge-description">
-        {prediction === 1
-          ? "The model has classified this assessment as a potential machine failure."
-          : "The model has classified this assessment as normal operation."}
+        Estimated health based on the latest machine failure assessment.
       </p>
 
     </div>
@@ -137,12 +261,49 @@ function HealthGauge({ probability, prediction }) {
 
 
 /* ==========================================
+   STATISTIC CARD
+========================================== */
+
+function StatCard({ title, value, description, icon: Icon }) {
+  return (
+    <div className="stat-card">
+      <div className="stat-card-top">
+        <span>{title}</span>
+
+        <div className="stat-icon">
+          <Icon size={19} />
+        </div>
+      </div>
+
+      <h2>{value}</h2>
+      <p>{description}</p>
+    </div>
+  );
+}
+
+
+/* ==========================================
    MAIN APPLICATION
-   ========================================== */
+========================================== */
 
 function App() {
 
-  // Application state
+  /* AUTHENTICATION */
+
+  const [token, setToken] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
+
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authMode, setAuthMode] = useState("login");
+
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+
+
+  /* APPLICATION */
 
   const [activePage, setActivePage] = useState("Overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -169,70 +330,182 @@ function App() {
   const [searchTerm, setSearchTerm] = useState("");
 
 
-  // ==========================================
-  // FETCH HISTORY
-  // ==========================================
+  /* AUTHENTICATED REQUEST HEADERS */
 
-  const fetchHistory = async () => {
+  const getAuthHeaders = useCallback(
+    () => ({
+      Authorization: `Bearer ${token}`,
+    }),
+    [token]
+  );
+
+
+  /* LOGOUT */
+
+  const handleLogout = () => {
+    window.localStorage.removeItem("motorguard_token");
+
+    setToken(null);
+    setCurrentUser(null);
+
+    setHistory([]);
+    setResult(null);
+
+    setError("");
+    setReportError("");
+    setAuthError("");
+
+    setAuthEmail("");
+    setAuthPassword("");
+    setAuthMode("login");
+    setActivePage("Overview");
+  };
+
+
+  /* VALIDATE SAVED SESSION */
+
+  useEffect(() => {
+    const savedToken = window.localStorage.getItem("motorguard_token");
+
+    if (!savedToken) {
+      setAuthChecking(false);
+      return;
+    }
+
+    axios
+      .get(`${API_URL}/auth/me`, {
+        headers: {
+          Authorization: `Bearer ${savedToken}`,
+        },
+      })
+      .then((response) => {
+        setToken(savedToken);
+        setCurrentUser(response.data);
+      })
+      .catch(() => {
+        window.localStorage.removeItem("motorguard_token");
+        setToken(null);
+        setCurrentUser(null);
+      })
+      .finally(() => {
+        setAuthChecking(false);
+      });
+  }, []);
+
+
+  /* LOGIN AND REGISTRATION */
+
+  const handleAuthSubmit = async (event) => {
+    event.preventDefault();
+
+    setAuthLoading(true);
+    setAuthError("");
+
+    const endpoint =
+      authMode === "register" ? "/auth/register" : "/auth/login";
+
+    try {
+      const response = await axios.post(
+        `${API_URL}${endpoint}`,
+        {
+          email: authEmail.trim(),
+          password: authPassword,
+        }
+      );
+
+      const receivedToken = response.data.access_token;
+
+      window.localStorage.setItem(
+        "motorguard_token",
+        receivedToken
+      );
+
+      setToken(receivedToken);
+
+      setCurrentUser({
+        user_id: response.data.user_id,
+        email: response.data.email,
+      });
+
+      setAuthPassword("");
+      setHistory([]);
+      setResult(null);
+      setError("");
+
+    } catch (err) {
+      setAuthError(
+        err.response?.data?.detail ||
+        "Unable to authenticate. Please check your details and try again."
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+
+  /* FETCH PREDICTION HISTORY */
+
+  const fetchHistory = useCallback(async () => {
+    if (!token) {
+      setHistory([]);
+      return;
+    }
 
     setHistoryLoading(true);
 
     try {
-
       const response = await axios.get(
-        `${API_URL}/predictions?limit=100`
+        `${API_URL}/predictions?limit=100`,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       setHistory(response.data.predictions || []);
 
     } catch (err) {
-
       console.error("History loading failed:", err);
 
+      if (err.response?.status === 401) {
+        handleLogout();
+      }
     } finally {
-
       setHistoryLoading(false);
-
     }
-
-  };
+  }, [token, getAuthHeaders]);
 
 
   useEffect(() => {
-    fetchHistory();
-  }, []);
+    if (token && !authChecking) {
+      fetchHistory();
+    }
+  }, [token, authChecking, fetchHistory]);
 
 
-  // ==========================================
-  // FORM INPUT
-  // ==========================================
+  /* FORM HANDLING */
 
   const handleInputChange = (event) => {
-
     const { name, value } = event.target;
 
     setForm((previous) => ({
       ...previous,
       [name]: value,
     }));
-
   };
 
 
-  // ==========================================
-  // MACHINE PREDICTION
-  // ==========================================
+  /* MACHINE FAILURE PREDICTION */
 
   const handlePrediction = async (event) => {
-
     event.preventDefault();
+
+    if (!token) return;
 
     setLoading(true);
     setError("");
     setResult(null);
 
     try {
-
       const payload = {
         air_temperature: Number(form.air_temperature),
         process_temperature: Number(form.process_temperature),
@@ -244,7 +517,10 @@ function App() {
 
       const response = await axios.post(
         `${API_URL}/predict`,
-        payload
+        payload,
+        {
+          headers: getAuthHeaders(),
+        }
       );
 
       setResult(response.data);
@@ -252,48 +528,45 @@ function App() {
       await fetchHistory();
 
     } catch (err) {
+      console.error("Prediction error:", err);
 
-      console.error("Prediction failed:", err);
-
-      setError(
-        err.response?.data?.detail ||
-        "Unable to connect to MotorGuard. Check that the backend is running."
-      );
-
+      if (err.response?.status === 401) {
+        handleLogout();
+      } else {
+        setError(
+          err.response?.data?.detail ||
+          "Unable to complete prediction. Please check your backend connection."
+        );
+      }
     } finally {
-
       setLoading(false);
-
     }
-
   };
 
 
-  // ==========================================
-  // PDF DOWNLOADS
-  // ==========================================
+  /* PDF DOWNLOAD */
 
-  const downloadReport = async (endpoint, filename) => {
+  const downloadReport = async (url, filename) => {
+    if (!token) return;
 
     setReportLoading(true);
     setReportError("");
 
     try {
-
       const response = await axios.get(
-        `${API_URL}${endpoint}`,
+        `${API_URL}${url}`,
         {
           responseType: "blob",
+          headers: getAuthHeaders(),
         }
       );
 
-      const pdfBlob = new Blob(
+      const blob = new Blob(
         [response.data],
         { type: "application/pdf" }
       );
 
-      const downloadUrl = window.URL.createObjectURL(pdfBlob);
-
+      const downloadUrl = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
 
       link.href = downloadUrl;
@@ -303,52 +576,27 @@ function App() {
       link.click();
       link.remove();
 
-      window.setTimeout(() => {
-        window.URL.revokeObjectURL(downloadUrl);
-      }, 1000);
+      window.URL.revokeObjectURL(downloadUrl);
 
     } catch (err) {
-
       console.error("Report download failed:", err);
 
-      setReportError(
-        "Unable to generate the PDF report. Check the backend and try again."
-      );
-
+      if (err.response?.status === 401) {
+        handleLogout();
+      } else {
+        setReportError(
+          "Could not download the report. Please try again."
+        );
+      }
     } finally {
-
       setReportLoading(false);
-
     }
-
   };
 
 
-  const downloadIndividualReport = (id) => {
+  /* DASHBOARD CALCULATIONS */
 
-    downloadReport(
-      `/reports/predictions/${id}/pdf`,
-      `MotorGuard_Assessment_${id}.pdf`
-    );
-
-  };
-
-
-  const downloadHistoricalReport = () => {
-
-    downloadReport(
-      "/reports/history/pdf",
-      "MotorGuard_Historical_Report.pdf"
-    );
-
-  };
-
-
-  // ==========================================
-  // STATISTICS
-  // ==========================================
-
-  const totalAssessments = history.length;
+  const totalPredictions = history.length;
 
   const failureCount = history.filter(
     (item) => item.prediction === 1
@@ -358,1054 +606,111 @@ function App() {
     (item) => item.prediction === 0
   ).length;
 
-  const failureRate = totalAssessments
-    ? (failureCount / totalAssessments) * 100
-    : 0;
+  const averageRisk =
+    totalPredictions > 0
+      ? history.reduce(
+          (sum, item) => sum + Number(item.failure_probability || 0),
+          0
+        ) / totalPredictions
+      : 0;
 
-  const averageProbability = totalAssessments
-    ? history.reduce(
-        (sum, item) => sum + item.failure_probability,
-        0
-      ) / totalAssessments
-    : 0;
-
-
-  // ==========================================
-  // ANALYTICS DATA
-  // ==========================================
-
-  const machineTypeData = ["L", "M", "H"].map((type) => {
-
-    const machines = history.filter(
-      (item) => item.machine_type === type
-    );
-
-    return {
-      type,
-      assessments: machines.length,
-      failures: machines.filter(
-        (item) => item.prediction === 1
-      ).length,
-    };
-
-  });
-
+  const latestPrediction = history[0] || null;
 
   const chartData = [...history]
     .reverse()
+    .slice(-10)
     .map((item, index) => ({
-      assessment: index + 1,
-      probability: Number(
-        (item.failure_probability * 100).toFixed(2)
+      name: `Test ${index + 1}`,
+      risk: Number(
+        (Number(item.failure_probability || 0) * 100).toFixed(2)
       ),
     }));
 
-
-  const recentHistory = history.slice(0, 10);
-
-
   const filteredHistory = history.filter((item) => {
-
     const search = searchTerm.toLowerCase();
 
     return (
-      String(item.id).includes(search) ||
-      item.status.toLowerCase().includes(search) ||
-      item.machine_type.toLowerCase().includes(search)
+      String(item.status || "").toLowerCase().includes(search) ||
+      String(item.machine_type || "").toLowerCase().includes(search) ||
+      String(item.id || "").includes(search)
     );
-
   });
 
 
-  // ==========================================
-  // STAT CARD
-  // ==========================================
+  /* LOADING SCREEN */
 
-  const StatCard = ({
-    title,
-    value,
-    subtitle,
-    icon: Icon,
-  }) => (
-
-    <div className="stat-card">
-
-      <div className="stat-card-top">
-        <span>{title}</span>
-
-        <div className="stat-icon">
-          <Icon size={20} />
+  if (authChecking) {
+    return (
+      <div className="auth-page">
+        <div className="loading-state">
+          <Loader2 size={28} className="spin" />
+          Checking your MotorGuard session...
         </div>
       </div>
-
-      <h2>{value}</h2>
-
-      <p>{subtitle}</p>
-
-    </div>
-
-  );
+    );
+  }
 
 
-  // ==========================================
-  // PAGE HEADER
-  // ==========================================
+  /* LOGIN SCREEN */
 
-  const PageHeader = ({ title, description }) => (
-
-    <div className="page-header">
-
-      <div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-
-      <button
-        className="refresh-button"
-        onClick={fetchHistory}
-        type="button"
-        disabled={historyLoading}
-      >
-        <RefreshCw
-          size={17}
-          className={historyLoading ? "spin" : ""}
-        />
-        Refresh
-      </button>
-
-    </div>
-
-  );
-
-
-  // ==========================================
-  // HISTORY TABLE
-  // ==========================================
-
-  const renderHistoryTable = (records) => (
-
-    <div className="table-wrapper">
-
-      <table>
-
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Machine</th>
-            <th>Failure Probability</th>
-            <th>Status</th>
-            <th>Date</th>
-            <th>Report</th>
-          </tr>
-        </thead>
-
-        <tbody>
-
-          {records.length === 0 ? (
-
-            <tr>
-              <td colSpan="6" className="empty-table">
-                No assessment records available.
-              </td>
-            </tr>
-
-          ) : (
-
-            records.map((item) => (
-
-              <tr key={item.id}>
-
-                <td>#{item.id}</td>
-
-                <td>Type {item.machine_type}</td>
-
-                <td>
-                  {(item.failure_probability * 100).toFixed(2)}%
-                </td>
-
-                <td>
-                  <span
-                    className={`status-badge ${
-                      item.prediction === 1
-                        ? "badge-danger"
-                        : "badge-success"
-                    }`}
-                  >
-                    {item.status}
-                  </span>
-                </td>
-
-                <td>
-                  {new Date(item.created_at).toLocaleString()}
-                </td>
-
-                <td>
-                  <button
-                    className="icon-button"
-                    title="Download PDF"
-                    type="button"
-                    disabled={reportLoading}
-                    onClick={() =>
-                      downloadIndividualReport(item.id)
-                    }
-                  >
-                    <Download size={17} />
-                  </button>
-                </td>
-
-              </tr>
-
-            ))
-
-          )}
-
-        </tbody>
-
-      </table>
-
-    </div>
-
-  );
-
-
-  // ==========================================
-  // OVERVIEW PAGE
-  // ==========================================
-
-  const renderOverview = () => (
-
-    <>
-
-      <PageHeader
-        title="Dashboard Overview"
-        description="Monitor machine health and predict potential failures."
+  if (!token) {
+    return (
+      <AuthScreen
+        mode={authMode}
+        setMode={(mode) => {
+          setAuthMode(mode);
+          setAuthError("");
+        }}
+        email={authEmail}
+        setEmail={setAuthEmail}
+        password={authPassword}
+        setPassword={setAuthPassword}
+        loading={authLoading}
+        error={authError}
+        onSubmit={handleAuthSubmit}
       />
-
-      <div className="stats-grid">
-
-        <StatCard
-          title="Total Assessments"
-          value={totalAssessments}
-          subtitle="Recorded predictions"
-          icon={ClipboardList}
-        />
-
-        <StatCard
-          title="Normal Operations"
-          value={normalCount}
-          subtitle="Machines classified as normal"
-          icon={CheckCircle2}
-        />
-
-        <StatCard
-          title="Potential Failures"
-          value={failureCount}
-          subtitle="Machines flagged by the model"
-          icon={AlertTriangle}
-        />
-
-        <StatCard
-          title="Failure Rate"
-          value={`${failureRate.toFixed(1)}%`}
-          subtitle="Of recorded assessments"
-          icon={TrendingUp}
-        />
-
-      </div>
-
-
-      <div className="dashboard-grid">
-
-        {/* INPUT FORM */}
-
-        <div className="panel prediction-panel">
-
-          <div className="panel-heading">
-
-            <div>
-              <h2>Machine Assessment</h2>
-              <p>Enter machine operating measurements.</p>
-            </div>
-
-            <Cpu size={23} />
-
-          </div>
-
-
-          <form onSubmit={handlePrediction}>
-
-            <div className="form-grid">
-
-              <div className="form-group">
-                <label>Air Temperature (K)</label>
-
-                <input
-                  type="number"
-                  step="any"
-                  name="air_temperature"
-                  value={form.air_temperature}
-                  onChange={handleInputChange}
-                  required
-                  min="250"
-                  max="350"
-                />
-              </div>
-
-
-              <div className="form-group">
-                <label>Process Temperature (K)</label>
-
-                <input
-                  type="number"
-                  step="any"
-                  name="process_temperature"
-                  value={form.process_temperature}
-                  onChange={handleInputChange}
-                  required
-                  min="250"
-                  max="400"
-                />
-              </div>
-
-
-              <div className="form-group">
-                <label>Rotational Speed (rpm)</label>
-
-                <input
-                  type="number"
-                  step="any"
-                  name="rotational_speed"
-                  value={form.rotational_speed}
-                  onChange={handleInputChange}
-                  required
-                  min="0.01"
-                  max="10000"
-                />
-              </div>
-
-
-              <div className="form-group">
-                <label>Torque (Nm)</label>
-
-                <input
-                  type="number"
-                  step="any"
-                  name="torque"
-                  value={form.torque}
-                  onChange={handleInputChange}
-                  required
-                  min="0"
-                  max="500"
-                />
-              </div>
-
-
-              <div className="form-group">
-                <label>Tool Wear (min)</label>
-
-                <input
-                  type="number"
-                  step="any"
-                  name="tool_wear"
-                  value={form.tool_wear}
-                  onChange={handleInputChange}
-                  required
-                  min="0"
-                  max="1000"
-                />
-              </div>
-
-
-              <div className="form-group">
-                <label>Machine Type</label>
-
-                <select
-                  name="machine_type"
-                  value={form.machine_type}
-                  onChange={handleInputChange}
-                >
-                  <option value="L">Low (L)</option>
-                  <option value="M">Medium (M)</option>
-                  <option value="H">High (H)</option>
-                </select>
-              </div>
-
-            </div>
-
-
-            {error && (
-              <div className="error-message">
-                <AlertTriangle size={18} />
-                {error}
-              </div>
-            )}
-
-
-            <button
-              className="predict-button"
-              type="submit"
-              disabled={loading}
-            >
-
-              {loading ? (
-                <>
-                  <Loader2 size={19} className="spin" />
-                  Analysing Machine...
-                </>
-              ) : (
-                <>
-                  <Activity size={19} />
-                  Predict Machine Condition
-                </>
-              )}
-
-            </button>
-
-          </form>
-
-        </div>
-
-
-        {/* RESULT PANEL */}
-
-        <div className="panel result-panel">
-
-          <div className="panel-heading">
-
-            <div>
-              <h2>Prediction Result</h2>
-              <p>AI-powered machine condition assessment.</p>
-            </div>
-
-            <Gauge size={23} />
-
-          </div>
-
-
-          {!result ? (
-
-            <div className="empty-state">
-              <Activity size={45} />
-              <h3>Awaiting Assessment</h3>
-              <p>
-                Enter machine measurements and run a prediction
-                to see the results here.
-              </p>
-            </div>
-
-          ) : (
-
-            <div className="result-content">
-
-              <div
-                className={`result-status ${
-                  result.prediction === 1
-                    ? "failure-status"
-                    : "normal-status"
-                }`}
-              >
-
-                {result.prediction === 1
-                  ? <AlertTriangle size={27} />
-                  : <CheckCircle2 size={27} />}
-
-                <div>
-                  <h3>{result.status}</h3>
-                  <span>Assessment #{result.id}</span>
-                </div>
-
-              </div>
-
-
-              <HealthGauge
-                probability={result.failure_probability}
-                prediction={result.prediction}
-              />
-
-
-              <div className="recommendation-box">
-
-                <div className="recommendation-heading">
-                  <Wrench size={18} />
-                  <strong>Maintenance Recommendation</strong>
-                </div>
-
-                <p>{result.recommendation}</p>
-
-              </div>
-
-
-              <button
-                className="predict-button"
-                type="button"
-                disabled={reportLoading}
-                onClick={() =>
-                  downloadIndividualReport(result.id)
-                }
-              >
-
-                {reportLoading ? (
-                  <>
-                    <Loader2 size={18} className="spin" />
-                    Generating Report...
-                  </>
-                ) : (
-                  <>
-                    <Download size={18} />
-                    Download Assessment PDF
-                  </>
-                )}
-
-              </button>
-
-
-              {reportError && (
-                <p className="error-message">
-                  {reportError}
-                </p>
-              )}
-
-            </div>
-
-          )}
-
-        </div>
-
-      </div>
-
-
-      {/* RECENT ASSESSMENTS */}
-
-      <div className="panel history-panel">
-
-        <div className="panel-heading">
-
-          <div>
-            <h2>Recent Assessments</h2>
-            <p>Latest machine prediction records.</p>
-          </div>
-
-          <button
-            className="text-button"
-            onClick={() => setActivePage("Predictions")}
-          >
-            View All
-            <ArrowUpRight size={17} />
-          </button>
-
-        </div>
-
-        {renderHistoryTable(recentHistory)}
-
-      </div>
-
-    </>
-
-  );
-
-
-  // ==========================================
-  // PREDICTIONS PAGE
-  // ==========================================
-
-  const renderPredictions = () => (
-
-    <>
-
-      <PageHeader
-        title="Prediction History"
-        description="View and download previously recorded machine assessments."
-      />
-
-      <div className="panel history-panel">
-
-        <div className="panel-heading">
-
-          <div>
-            <h2>All Assessments</h2>
-            <p>{history.length} recorded assessments.</p>
-          </div>
-
-          <div className="search-box">
-            <Search size={17} />
-
-            <input
-              type="text"
-              placeholder="Search ID, status or machine..."
-              value={searchTerm}
-              onChange={(event) =>
-                setSearchTerm(event.target.value)
-              }
-            />
-          </div>
-
-        </div>
-
-        {historyLoading ? (
-          <div className="loading-state">
-            <Loader2 className="spin" />
-            Loading prediction history...
-          </div>
-        ) : (
-          renderHistoryTable(filteredHistory)
-        )}
-
-      </div>
-
-    </>
-
-  );
-
-
-  // ==========================================
-  // ANALYTICS PAGE
-  // ==========================================
-
-  const renderAnalytics = () => (
-
-    <>
-
-      <PageHeader
-        title="Machine Analytics"
-        description="Explore machine assessment patterns and model predictions."
-      />
-
-      <div className="stats-grid">
-
-        <StatCard
-          title="Average Failure Probability"
-          value={`${(averageProbability * 100).toFixed(2)}%`}
-          subtitle="Across recorded assessments"
-          icon={Gauge}
-        />
-
-        <StatCard
-          title="Failure Rate"
-          value={`${failureRate.toFixed(2)}%`}
-          subtitle="Recorded failure predictions"
-          icon={TrendingUp}
-        />
-
-        <StatCard
-          title="Total Assessments"
-          value={totalAssessments}
-          subtitle="Historical records"
-          icon={History}
-        />
-
-        <StatCard
-          title="Failure Alerts"
-          value={failureCount}
-          subtitle="Potential failures detected"
-          icon={AlertTriangle}
-        />
-
-      </div>
-
-
-      <div className="panel chart-panel">
-
-        <div className="panel-heading">
-          <div>
-            <h2>Failure Probability Trend</h2>
-            <p>Failure probability across recorded assessments.</p>
-          </div>
-
-          <Activity size={22} />
-        </div>
-
-
-        {chartData.length === 0 ? (
-
-          <div className="empty-state">
-            No analytics data available yet.
-          </div>
-
-        ) : (
-
-          <div className="chart-container">
-
-            <ResponsiveContainer width="100%" height={300}>
-
-              <AreaChart data={chartData}>
-
-                <defs>
-                  <linearGradient
-                    id="probabilityGradient"
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <stop
-                      offset="5%"
-                      stopColor="#38bdf8"
-                      stopOpacity={0.35}
-                    />
-                    <stop
-                      offset="95%"
-                      stopColor="#38bdf8"
-                      stopOpacity={0}
-                    />
-                  </linearGradient>
-                </defs>
-
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="#334155"
-                />
-
-                <XAxis
-                  dataKey="assessment"
-                  stroke="#94a3b8"
-                />
-
-                <YAxis
-                  domain={[0, 100]}
-                  stroke="#94a3b8"
-                  unit="%"
-                />
-
-                <Tooltip />
-
-                <Area
-                  type="monotone"
-                  dataKey="probability"
-                  stroke="#38bdf8"
-                  strokeWidth={2}
-                  fill="url(#probabilityGradient)"
-                  name="Failure Probability"
-                />
-
-              </AreaChart>
-
-            </ResponsiveContainer>
-
-          </div>
-
-        )}
-
-      </div>
-
-
-      <div className="panel chart-panel">
-
-        <div className="panel-heading">
-          <div>
-            <h2>Machine Type Analysis</h2>
-            <p>Assessments and failure counts by machine type.</p>
-          </div>
-
-          <BarChart3 size={22} />
-        </div>
-
-
-        <div className="chart-container">
-
-          <ResponsiveContainer width="100%" height={300}>
-
-            <BarChart data={machineTypeData}>
-
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke="#334155"
-              />
-
-              <XAxis
-                dataKey="type"
-                stroke="#94a3b8"
-              />
-
-              <YAxis stroke="#94a3b8" />
-
-              <Tooltip />
-
-              <Legend />
-
-              <Bar
-                dataKey="assessments"
-                fill="#38bdf8"
-                name="Assessments"
-                radius={[5, 5, 0, 0]}
-              />
-
-              <Bar
-                dataKey="failures"
-                fill="#f87171"
-                name="Potential Failures"
-                radius={[5, 5, 0, 0]}
-              />
-
-            </BarChart>
-
-          </ResponsiveContainer>
-
-        </div>
-
-      </div>
-
-
-      <div className="panel history-panel">
-
-        <div className="panel-heading">
-          <div>
-            <h2>Machine Type Breakdown</h2>
-            <p>Summary of recorded assessments.</p>
-          </div>
-        </div>
-
-        <div className="table-wrapper">
-
-          <table>
-            <thead>
-              <tr>
-                <th>Machine Type</th>
-                <th>Assessments</th>
-                <th>Potential Failures</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {machineTypeData.map((item) => (
-                <tr key={item.type}>
-                  <td>Type {item.type}</td>
-                  <td>{item.assessments}</td>
-                  <td>{item.failures}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-        </div>
-
-      </div>
-
-    </>
-
-  );
-
-
-  // ==========================================
-  // REPORTS PAGE
-  // ==========================================
-
-  const renderReports = () => (
-
-    <>
-
-      <PageHeader
-        title="PDF Reports"
-        description="Generate and download machine assessment reports."
-      />
-
-      <div className="stats-grid">
-
-        <StatCard
-          title="Total Assessments"
-          value={totalAssessments}
-          subtitle="Records in the database"
-          icon={ClipboardList}
-        />
-
-        <StatCard
-          title="Normal Operations"
-          value={normalCount}
-          subtitle="Normal predictions"
-          icon={CheckCircle2}
-        />
-
-        <StatCard
-          title="Potential Failures"
-          value={failureCount}
-          subtitle="Failure predictions"
-          icon={AlertTriangle}
-        />
-
-        <StatCard
-          title="Failure Rate"
-          value={`${failureRate.toFixed(1)}%`}
-          subtitle="Of recorded assessments"
-          icon={TrendingUp}
-        />
-
-      </div>
-
-
-      <div className="panel report-panel">
-
-        <div className="panel-heading">
-
-          <div>
-            <h2>Historical Report</h2>
-            <p>
-              Generate a PDF containing historical assessments,
-              statistics and machine-type analysis.
-            </p>
-          </div>
-
-          <FileText size={26} />
-
-        </div>
-
-
-        <button
-          className="predict-button"
-          type="button"
-          disabled={reportLoading || totalAssessments === 0}
-          onClick={downloadHistoricalReport}
-        >
-
-          {reportLoading ? (
-            <>
-              <Loader2 size={18} className="spin" />
-              Generating PDF...
-            </>
-          ) : (
-            <>
-              <Download size={18} />
-              Download Historical Report
-            </>
-          )}
-
-        </button>
-
-
-        {reportError && (
-          <div className="error-message">
-            <AlertTriangle size={18} />
-            {reportError}
-          </div>
-        )}
-
-      </div>
-
-
-      <div className="panel history-panel">
-
-        <div className="panel-heading">
-          <div>
-            <h2>Individual Assessment Reports</h2>
-            <p>Download a separate PDF for each assessment.</p>
-          </div>
-
-          <Download size={22} />
-        </div>
-
-        {renderHistoryTable(history)}
-
-      </div>
-
-    </>
-
-  );
-
-
-  // ==========================================
-  // SETTINGS PAGE
-  // ==========================================
-
-  const renderSettings = () => (
-
-    <>
-
-      <PageHeader
-        title="Settings"
-        description="MotorGuard system information and configuration."
-      />
-
-      <div className="panel settings-panel">
-
-        <div className="panel-heading">
-          <div>
-            <h2>System Information</h2>
-            <p>Current application configuration.</p>
-          </div>
-
-          <Settings size={23} />
-        </div>
-
-
-        <div className="settings-list">
-
-          <div>
-            <span>Application</span>
-            <strong>MotorGuard</strong>
-          </div>
-
-          <div>
-            <span>Backend API</span>
-            <strong>{API_URL}</strong>
-          </div>
-
-          <div>
-            <span>Prediction Model</span>
-            <strong>XGBoost</strong>
-          </div>
-
-          <div>
-            <span>Decision Threshold</span>
-            <strong>55%</strong>
-          </div>
-
-          <div>
-            <span>Database</span>
-            <strong>SQLite</strong>
-          </div>
-
-          <div>
-            <span>API Documentation</span>
-            <a
-              href={`${API_URL}/docs`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open API Documentation
-            </a>
-          </div>
-
-        </div>
-
-      </div>
-
-    </>
-
-  );
-
-
-  // ==========================================
-  // NAVIGATION
-  // ==========================================
-
-  const navigationItems = [
-    { name: "Overview", icon: LayoutDashboard },
-    { name: "Predictions", icon: Activity },
-    { name: "Analytics", icon: BarChart3 },
-    { name: "Reports", icon: FileText },
-    { name: "Settings", icon: Settings },
+    );
+  }
+
+
+  /* NAVIGATION */
+
+  const navigation = [
+    {
+      section: "MAIN MENU",
+      items: [
+        { name: "Overview", icon: LayoutDashboard },
+        { name: "Predictions", icon: Cpu },
+        { name: "Analytics", icon: Activity },
+      ],
+    },
+    {
+      section: "MANAGEMENT",
+      items: [
+        { name: "Reports", icon: FileText },
+        { name: "Settings", icon: Settings },
+      ],
+    },
   ];
 
 
-  const handleNavigation = (page) => {
+  /* PAGE DESCRIPTIONS */
 
-    setActivePage(page);
-    setSidebarOpen(false);
-    setSearchTerm("");
-
-    if (page === "Predictions" || page === "Reports") {
-      fetchHistory();
-    }
-
+  const pageDescriptions = {
+    Overview: "Monitor machine health and predictive maintenance activity.",
+    Predictions: "Assess machine operating conditions and estimate failure risk.",
+    Analytics: "Explore trends and statistics from your machine assessments.",
+    Reports: "Generate and download your machine assessment reports.",
+    Settings: "Manage your account and view system information.",
   };
 
 
-  // ==========================================
-  // MAIN RENDER
-  // ==========================================
+  /* MAIN APPLICATION */
 
   return (
-
     <div className="app-container">
 
+      {/* MOBILE SIDEBAR OVERLAY */}
 
       {sidebarOpen && (
         <div
@@ -1422,17 +727,18 @@ function App() {
         <div className="sidebar-brand">
 
           <div className="brand-icon">
-            <Activity size={25} />
+            <Activity size={24} />
           </div>
 
           <div>
             <h2>MotorGuard</h2>
-            <span>Predictive Intelligence</span>
+            <span>PREDICTIVE INTELLIGENCE</span>
           </div>
 
           <button
             className="mobile-close"
             onClick={() => setSidebarOpen(false)}
+            aria-label="Close navigation"
           >
             <X size={20} />
           </button>
@@ -1442,45 +748,49 @@ function App() {
 
         <div className="sidebar-section">
 
-          <span className="sidebar-label">MAIN MENU</span>
+          {navigation.map((group) => (
+            <div key={group.section}>
 
-          <nav>
+              <span className="sidebar-label">
+                {group.section}
+              </span>
 
-            {navigationItems.map((item) => {
+              <nav>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
 
-              const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.name}
+                      className={`nav-item ${
+                        activePage === item.name ? "active" : ""
+                      }`}
+                      onClick={() => {
+                        setActivePage(item.name);
+                        setSidebarOpen(false);
+                      }}
+                    >
+                      <Icon size={18} />
+                      <span>{item.name}</span>
+                    </button>
+                  );
+                })}
+              </nav>
 
-              return (
-
-                <button
-                  key={item.name}
-                  className={`nav-item ${
-                    activePage === item.name ? "active" : ""
-                  }`}
-                  onClick={() => handleNavigation(item.name)}
-                >
-
-                  <Icon size={19} />
-                  <span>{item.name}</span>
-
-                </button>
-
-              );
-
-            })}
-
-          </nav>
+              <div style={{ height: 25 }} />
+            </div>
+          ))}
 
         </div>
 
 
         <div className="sidebar-footer">
 
-          <div className="system-indicator" />
+          <span className="system-indicator" />
 
           <div>
-            <strong>MotorGuard API</strong>
-            <span>Local application</span>
+            <strong>System operational</strong>
+            <span>MotorGuard monitoring</span>
           </div>
 
         </div>
@@ -1492,16 +802,17 @@ function App() {
 
       <main className="main-content">
 
+        {/* TOPBAR */}
 
         <header className="topbar">
 
           <button
             className="mobile-menu"
             onClick={() => setSidebarOpen(true)}
+            aria-label="Open navigation"
           >
-            <Menu size={23} />
+            <Menu size={21} />
           </button>
-
 
           <div className="breadcrumb">
             <span>MotorGuard</span>
@@ -1509,50 +820,1149 @@ function App() {
             <strong>{activePage}</strong>
           </div>
 
-
           <div className="topbar-actions">
+
+            <span style={{ color: "#22c55e", fontSize: 11 }}>
+              ● Live system
+            </span>
 
             <button
               className="icon-button"
-              title="Refresh history"
+              title="Refresh prediction history"
               onClick={fetchHistory}
+              disabled={historyLoading}
             >
-              <RefreshCw size={18} />
+              <RefreshCw
+                size={17}
+                className={historyLoading ? "spin" : ""}
+              />
             </button>
 
-            <div className="user-avatar">MG</div>
+            <div className="user-avatar">
+              {currentUser?.email?.charAt(0).toUpperCase() || "U"}
+            </div>
+
+            <span className="user-email">
+              {currentUser?.email}
+            </span>
+
+            <button
+              className="icon-button"
+              title="Log out"
+              onClick={handleLogout}
+            >
+              <LogOut size={18} />
+            </button>
 
           </div>
 
         </header>
 
 
-        <div className="page-content">
+        {/* PAGE CONTENT */}
 
-          {activePage === "Overview" && renderOverview()}
+        <section className="page-content">
 
-          {activePage === "Predictions" && renderPredictions()}
+          {/* PAGE HEADER */}
 
-          {activePage === "Analytics" && renderAnalytics()}
+          <div className="page-header">
 
-          {activePage === "Reports" && renderReports()}
+            <div>
+              <h1>{activePage}</h1>
+              <p>{pageDescriptions[activePage]}</p>
+            </div>
 
-          {activePage === "Settings" && renderSettings()}
+            <button
+              className="refresh-button"
+              onClick={fetchHistory}
+              disabled={historyLoading}
+            >
+              <RefreshCw
+                size={15}
+                className={historyLoading ? "spin" : ""}
+              />
+              Refresh data
+            </button>
 
-        </div>
+          </div>
 
+
+          {/* ==========================================
+              OVERVIEW
+          ========================================== */}
+
+          {activePage === "Overview" && (
+            <>
+
+              <div className="stats-grid">
+
+                <StatCard
+                  title="Total predictions"
+                  value={totalPredictions}
+                  description="Your recorded assessments"
+                  icon={Activity}
+                />
+
+                <StatCard
+                  title="Potential failures"
+                  value={failureCount}
+                  description="Assessments requiring attention"
+                  icon={AlertTriangle}
+                />
+
+                <StatCard
+                  title="Normal operations"
+                  value={normalCount}
+                  description="Assessments within normal range"
+                  icon={CheckCircle2}
+                />
+
+                <StatCard
+                  title="Average failure risk"
+                  value={`${(averageRisk * 100).toFixed(2)}%`}
+                  description="Across your assessments"
+                  icon={Gauge}
+                />
+
+              </div>
+
+
+              <div className="dashboard-grid">
+
+                {/* FAILURE RISK CHART */}
+
+                <div className="panel">
+
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Failure risk trend</h2>
+                      <p>Recent machine assessments</p>
+                    </div>
+
+                    <Activity size={19} color="#60a5fa" />
+                  </div>
+
+                  {chartData.length > 0 ? (
+                    <div className="chart-container">
+
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={chartData}>
+
+                          <defs>
+                            <linearGradient
+                              id="riskGradient"
+                              x1="0"
+                              y1="0"
+                              x2="0"
+                              y2="1"
+                            >
+                              <stop
+                                offset="5%"
+                                stopColor="#3b82f6"
+                                stopOpacity={0.35}
+                              />
+                              <stop
+                                offset="95%"
+                                stopColor="#3b82f6"
+                                stopOpacity={0}
+                              />
+                            </linearGradient>
+                          </defs>
+
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            vertical={false}
+                          />
+
+                          <XAxis dataKey="name" />
+                          <YAxis domain={[0, 100]} unit="%" />
+
+                          <Tooltip
+                            formatter={(value) => [`${value}%`, "Failure risk"]}
+                          />
+
+                          <Area
+                            type="monotone"
+                            dataKey="risk"
+                            stroke="#3b82f6"
+                            strokeWidth={2}
+                            fill="url(#riskGradient)"
+                          />
+
+                        </AreaChart>
+                      </ResponsiveContainer>
+
+                    </div>
+                  ) : (
+                    <div className="empty-state">
+                      <Activity size={34} />
+                      <h3>No prediction data yet</h3>
+                      <p>Run your first machine assessment to see your risk trend.</p>
+                    </div>
+                  )}
+
+                </div>
+
+
+                {/* LATEST MACHINE STATUS */}
+
+                <div className="panel">
+
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Latest machine status</h2>
+                      <p>Your most recent assessment</p>
+                    </div>
+                  </div>
+
+                  {latestPrediction ? (
+                    <>
+                      <HealthGauge
+                        failureProbability={
+                          Number(latestPrediction.failure_probability || 0) * 100
+                        }
+                      />
+
+                      <div
+                        className={`result-status ${
+                          latestPrediction.prediction === 1
+                            ? "failure-status"
+                            : "normal-status"
+                        }`}
+                      >
+                        {latestPrediction.prediction === 1 ? (
+                          <AlertTriangle size={23} />
+                        ) : (
+                          <CheckCircle2 size={23} />
+                        )}
+
+                        <div>
+                          <h3>{latestPrediction.status}</h3>
+                          <span>Latest assessment result</span>
+                        </div>
+                      </div>
+
+                      <div className="settings-list">
+                        <div>
+                          <span>Failure probability</span>
+                          <strong>
+                            {(Number(latestPrediction.failure_probability || 0) * 100).toFixed(2)}%
+                          </strong>
+                        </div>
+
+                        <div>
+                          <span>Machine type</span>
+                          <strong>Type {latestPrediction.machine_type}</strong>
+                        </div>
+
+                        <div>
+                          <span>Prediction ID</span>
+                          <strong>#{latestPrediction.id}</strong>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="empty-state">
+                      <Gauge size={35} />
+                      <h3>No assessment available</h3>
+                      <p>Your latest machine assessment will appear here.</p>
+                    </div>
+                  )}
+
+                </div>
+
+              </div>
+
+
+              {/* RECENT PREDICTIONS */}
+
+              <div className="panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>Recent predictions</h2>
+                    <p>Your latest machine assessments</p>
+                  </div>
+
+                  <button
+                    className="text-button"
+                    onClick={() => setActivePage("Predictions")}
+                  >
+                    View all <ArrowUpRight size={15} />
+                  </button>
+                </div>
+
+                {historyLoading ? (
+                  <div className="loading-state">
+                    <Loader2 size={22} className="spin" />
+                    Loading predictions...
+                  </div>
+                ) : history.length > 0 ? (
+                  <div className="table-wrapper">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Machine type</th>
+                          <th>Failure probability</th>
+                          <th>Status</th>
+                          <th>Date</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {history.slice(0, 5).map((item) => (
+                          <tr key={item.id}>
+                            <td>#{item.id}</td>
+                            <td>Type {item.machine_type}</td>
+                            <td>
+                              {(Number(item.failure_probability || 0) * 100).toFixed(2)}%
+                            </td>
+                            <td>
+                              <span
+                                className={`status-badge ${
+                                  item.prediction === 1
+                                    ? "badge-danger"
+                                    : "badge-success"
+                                }`}
+                              >
+                                {item.status}
+                              </span>
+                            </td>
+                            <td>
+                              {new Date(item.created_at).toLocaleDateString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="empty-state">
+                    <FileText size={32} />
+                    <h3>No recent predictions</h3>
+                    <p>Your prediction history will appear here.</p>
+                  </div>
+                )}
+
+              </div>
+
+              <div style={{ marginTop: 20 }}>
+                <button
+                  className="predict-button"
+                  onClick={() => setActivePage("Predictions")}
+                >
+                  <Activity size={17} />
+                  Run a new machine assessment
+                </button>
+              </div>
+
+            </>
+          )}
+
+
+          {/* ==========================================
+              PREDICTIONS
+          ========================================== */}
+
+          {activePage === "Predictions" && (
+            <>
+
+              <div className="dashboard-grid">
+
+                {/* INPUT FORM */}
+
+                <div className="panel">
+
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Machine parameters</h2>
+                      <p>Enter the operating conditions below</p>
+                    </div>
+
+                    <Cpu size={21} color="#60a5fa" />
+                  </div>
+
+                  <form onSubmit={handlePrediction}>
+
+                    <div className="form-grid">
+
+                      <div className="form-group">
+                        <label htmlFor="air_temperature">
+                          Air temperature (K)
+                        </label>
+                        <input
+                          id="air_temperature"
+                          type="number"
+                          name="air_temperature"
+                          value={form.air_temperature}
+                          onChange={handleInputChange}
+                          min="250"
+                          max="350"
+                          step="0.1"
+                          required
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label htmlFor="process_temperature">
+                          Process temperature (K)
+                        </label>
+                        <input
+                          id="process_temperature"
+                          type="number"
+                          name="process_temperature"
+                          value={form.process_temperature}
+                          onChange={handleInputChange}
+                          min="250"
+                          max="400"
+                          step="0.1"
+                          required
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label htmlFor="rotational_speed">
+                          Rotational speed (rpm)
+                        </label>
+                        <input
+                          id="rotational_speed"
+                          type="number"
+                          name="rotational_speed"
+                          value={form.rotational_speed}
+                          onChange={handleInputChange}
+                          min="1"
+                          max="10000"
+                          required
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label htmlFor="torque">Torque (Nm)</label>
+                        <input
+                          id="torque"
+                          type="number"
+                          name="torque"
+                          value={form.torque}
+                          onChange={handleInputChange}
+                          min="0"
+                          max="500"
+                          step="0.1"
+                          required
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label htmlFor="tool_wear">Tool wear (min)</label>
+                        <input
+                          id="tool_wear"
+                          type="number"
+                          name="tool_wear"
+                          value={form.tool_wear}
+                          onChange={handleInputChange}
+                          min="0"
+                          max="1000"
+                          required
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label htmlFor="machine_type">Machine type</label>
+                        <select
+                          id="machine_type"
+                          name="machine_type"
+                          value={form.machine_type}
+                          onChange={handleInputChange}
+                          required
+                        >
+                          <option value="L">Type L</option>
+                          <option value="M">Type M</option>
+                          <option value="H">Type H</option>
+                        </select>
+                      </div>
+
+                    </div>
+
+                    {error && (
+                      <div className="error-message" role="alert">
+                        <AlertTriangle size={17} />
+                        {error}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="predict-button"
+                      disabled={loading}
+                    >
+                      {loading ? (
+                        <>
+                          <Loader2 size={18} className="spin" />
+                          Analysing machine...
+                        </>
+                      ) : (
+                        <>
+                          <Activity size={18} />
+                          Run prediction
+                        </>
+                      )}
+                    </button>
+
+                  </form>
+
+                </div>
+
+
+                {/* RESULT PANEL */}
+
+                <div className="panel">
+
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Assessment result</h2>
+                      <p>AI predictive maintenance output</p>
+                    </div>
+
+                    <Gauge size={21} color="#60a5fa" />
+                  </div>
+
+                  {result ? (
+                    <>
+                      <div
+                        className={`result-status ${
+                          result.prediction === 1
+                            ? "failure-status"
+                            : "normal-status"
+                        }`}
+                      >
+                        {result.prediction === 1 ? (
+                          <AlertTriangle size={25} />
+                        ) : (
+                          <CheckCircle2 size={25} />
+                        )}
+
+                        <div>
+                          <h3>{result.status}</h3>
+                          <span>Assessment completed successfully</span>
+                        </div>
+                      </div>
+
+                      <div className="health-gauge">
+                        <div className="gauge-header">
+                          <h3>Failure probability</h3>
+                          <Gauge size={18} />
+                        </div>
+
+                        <div style={{ marginTop: 20 }}>
+                          <title style={{ fontSize: 35, fontWeight: 800 }}>
+                            {Number(
+                              result.failure_probability_percent ??
+                              Number(result.failure_probability || 0) * 100
+                            ).toFixed(2)}%
+                          </title>
+                        </div>
+
+                        <div
+                          style={{
+                            height: 9,
+                            background: "#26354b",
+                            borderRadius: 20,
+                            overflow: "hidden",
+                            marginTop: 18,
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: "100%",
+                              width: `${Math.max(
+                                0,
+                                Math.min(
+                                  100,
+                                  Number(
+                                    result.failure_probability_percent ??
+                                    Number(result.failure_probability || 0) * 100
+                                  )
+                                )
+                              )}%`,
+                              background: result.prediction === 1
+                                ? "#ef4444"
+                                : "#22c55e",
+                              borderRadius: 20,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="settings-list">
+                        <div>
+                          <span>Decision threshold</span>
+                          <strong>{(Number(result.threshold) * 100).toFixed(0)}%</strong>
+                        </div>
+
+                        <div>
+                          <span>Prediction ID</span>
+                          <strong>#{result.id}</strong>
+                        </div>
+                      </div>
+
+                      <div className="recommendation-box">
+                        <div className="recommendation-heading">
+                          <Wrench size={17} />
+                          <strong>Maintenance recommendation</strong>
+                        </div>
+
+                        <p>{result.recommendation}</p>
+                      </div>
+
+                      <button
+                        className="predict-button"
+                        onClick={() =>
+                          downloadReport(
+                            `/reports/predictions/${result.id}/pdf`,
+                            `MotorGuard_Assessment_${result.id}.pdf`
+                          )
+                        }
+                        disabled={reportLoading}
+                      >
+                        {reportLoading ? (
+                          <Loader2 size={17} className="spin" />
+                        ) : (
+                          <Download size={17} />
+                        )}
+                        Download assessment report
+                      </button>
+
+                    </>
+                  ) : (
+                    <div className="empty-state">
+                      <Gauge size={42} />
+                      <h3>Awaiting assessment</h3>
+                      <p>
+                        Submit machine parameters to see the AI prediction
+                        result here.
+                      </p>
+                    </div>
+                  )}
+
+                  {reportError && (
+                    <div className="error-message">
+                      {reportError}
+                    </div>
+                  )}
+
+                </div>
+
+              </div>
+
+
+              {/* PREDICTION HISTORY */}
+
+              <div className="panel history-panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>Prediction history</h2>
+                    <p>All your saved machine assessments</p>
+                  </div>
+
+                  <div className="search-box">
+                    <Search size={16} />
+
+                    <input
+                      type="text"
+                      placeholder="Search history..."
+                      value={searchTerm}
+                      onChange={(event) => setSearchTerm(event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {historyLoading ? (
+                  <div className="loading-state">
+                    <Loader2 size={22} className="spin" />
+                    Loading history...
+                  </div>
+                ) : filteredHistory.length > 0 ? (
+                  <div className="table-wrapper">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Machine type</th>
+                          <th>Failure probability</th>
+                          <th>Status</th>
+                          <th>Date</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {filteredHistory.map((item) => (
+                          <tr key={item.id}>
+                            <td>#{item.id}</td>
+                            <td>Type {item.machine_type}</td>
+                            <td>
+                              {(Number(item.failure_probability || 0) * 100).toFixed(2)}%
+                            </td>
+                            <td>
+                              <span
+                                className={`status-badge ${
+                                  item.prediction === 1
+                                    ? "badge-danger"
+                                    : "badge-success"
+                                }`}
+                              >
+                                {item.status}
+                              </span>
+                            </td>
+                            <td>
+                              {new Date(item.created_at).toLocaleString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="empty-state">
+                    <FileText size={30} />
+                    <h3>No matching assessments</h3>
+                    <p>Try another search or run a new prediction.</p>
+                  </div>
+                )}
+
+              </div>
+
+            </>
+          )}
+
+
+          {/* ==========================================
+              ANALYTICS
+          ========================================== */}
+
+          {activePage === "Analytics" && (
+            <>
+
+              <div className="stats-grid">
+
+                <StatCard
+                  title="Total assessments"
+                  value={totalPredictions}
+                  description="All recorded predictions"
+                  icon={Activity}
+                />
+
+                <StatCard
+                  title="Potential failures"
+                  value={failureCount}
+                  description="Predictions classified as failures"
+                  icon={AlertTriangle}
+                />
+
+                <StatCard
+                  title="Normal assessments"
+                  value={normalCount}
+                  description="Predictions classified as normal"
+                  icon={CheckCircle2}
+                />
+
+                <StatCard
+                  title="Average failure risk"
+                  value={`${(averageRisk * 100).toFixed(2)}%`}
+                  description="Average predicted probability"
+                  icon={Gauge}
+                />
+
+              </div>
+
+
+              <div className="panel chart-panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>Failure probability analysis</h2>
+                    <p>Risk distribution across your recent assessments</p>
+                  </div>
+
+                  <Activity size={20} color="#60a5fa" />
+                </div>
+
+                {chartData.length > 0 ? (
+                  <div className="chart-container">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartData}>
+
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          vertical={false}
+                        />
+
+                        <XAxis dataKey="name" />
+                        <YAxis domain={[0, 100]} unit="%" />
+
+                        <Tooltip
+                          formatter={(value) => [`${value}%`, "Failure risk"]}
+                        />
+
+                        <Bar
+                          dataKey="risk"
+                          fill="#3b82f6"
+                          radius={[5, 5, 0, 0]}
+                        />
+
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <div className="empty-state">
+                    <Activity size={34} />
+                    <h3>No analytics available</h3>
+                    <p>Complete a machine assessment to generate analytics.</p>
+                  </div>
+                )}
+
+              </div>
+
+
+              <div className="panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>Assessment summary</h2>
+                    <p>Your personal machine monitoring statistics</p>
+                  </div>
+                </div>
+
+                <div className="settings-list">
+
+                  <div>
+                    <span>Potential failure rate</span>
+                    <strong>
+                      {totalPredictions > 0
+                        ? ((failureCount / totalPredictions) * 100).toFixed(2)
+                        : "0.00"}%
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Normal operation rate</span>
+                    <strong>
+                      {totalPredictions > 0
+                        ? ((normalCount / totalPredictions) * 100).toFixed(2)
+                        : "0.00"}%
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Average failure probability</span>
+                    <strong>{(averageRisk * 100).toFixed(2)}%</strong>
+                  </div>
+
+                  <div>
+                    <span>Decision threshold</span>
+                    <strong>55%</strong>
+                  </div>
+
+                </div>
+
+              </div>
+
+            </>
+          )}
+
+
+          {/* ==========================================
+              REPORTS
+          ========================================== */}
+
+          {activePage === "Reports" && (
+            <>
+
+              <div className="stats-grid">
+
+                <StatCard
+                  title="Available reports"
+                  value={totalPredictions}
+                  description="Saved machine assessments"
+                  icon={FileText}
+                />
+
+                <StatCard
+                  title="Failure assessments"
+                  value={failureCount}
+                  description="Potential failure reports"
+                  icon={AlertTriangle}
+                />
+
+                <StatCard
+                  title="Normal assessments"
+                  value={normalCount}
+                  description="Normal operation reports"
+                  icon={CheckCircle2}
+                />
+
+                <StatCard
+                  title="Average risk"
+                  value={`${(averageRisk * 100).toFixed(2)}%`}
+                  description="Across saved assessments"
+                  icon={Gauge}
+                />
+
+              </div>
+
+
+              <div className="panel report-panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>Historical report</h2>
+                    <p>
+                      Download a PDF containing your assessment history.
+                    </p>
+                  </div>
+
+                  <FileText size={24} color="#60a5fa" />
+                </div>
+
+                <button
+                  className="predict-button"
+                  onClick={() =>
+                    downloadReport(
+                      "/reports/history/pdf",
+                      "MotorGuard_Historical_Report.pdf"
+                    )
+                  }
+                  disabled={reportLoading || totalPredictions === 0}
+                >
+                  {reportLoading ? (
+                    <Loader2 size={17} className="spin" />
+                  ) : (
+                    <Download size={17} />
+                  )}
+                  Download historical PDF
+                </button>
+
+                {totalPredictions === 0 && (
+                  <p style={{ color: "#94a3b8", fontSize: 11, marginTop: 12 }}>
+                    Complete an assessment before downloading a historical report.
+                  </p>
+                )}
+
+                {reportError && (
+                  <div className="error-message">
+                    {reportError}
+                  </div>
+                )}
+
+              </div>
+
+
+              <div className="panel history-panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>Individual assessment reports</h2>
+                    <p>Download a PDF for a particular prediction.</p>
+                  </div>
+                </div>
+
+                {history.length > 0 ? (
+                  <div className="table-wrapper">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Prediction ID</th>
+                          <th>Machine type</th>
+                          <th>Result</th>
+                          <th>Failure probability</th>
+                          <th>Report</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {history.map((item) => (
+                          <tr key={item.id}>
+                            <td>#{item.id}</td>
+                            <td>Type {item.machine_type}</td>
+                            <td>
+                              <span
+                                className={`status-badge ${
+                                  item.prediction === 1
+                                    ? "badge-danger"
+                                    : "badge-success"
+                                }`}
+                              >
+                                {item.status}
+                              </span>
+                            </td>
+                            <td>
+                              {(Number(item.failure_probability || 0) * 100).toFixed(2)}%
+                            </td>
+                            <td>
+                              <button
+                                className="icon-button"
+                                title="Download PDF"
+                                onClick={() =>
+                                  downloadReport(
+                                    `/reports/predictions/${item.id}/pdf`,
+                                    `MotorGuard_Assessment_${item.id}.pdf`
+                                  )
+                                }
+                                disabled={reportLoading}
+                              >
+                                <Download size={17} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="empty-state">
+                    <FileText size={32} />
+                    <h3>No reports available</h3>
+                    <p>Your individual assessment reports will appear here.</p>
+                  </div>
+                )}
+
+              </div>
+
+            </>
+          )}
+
+
+          {/* ==========================================
+              SETTINGS
+          ========================================== */}
+
+          {activePage === "Settings" && (
+            <>
+
+              <div className="panel settings-panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>Account information</h2>
+                    <p>Your authenticated MotorGuard account</p>
+                  </div>
+
+                  <User size={22} color="#60a5fa" />
+                </div>
+
+                <div className="settings-list">
+
+                  <div>
+                    <span>Email address</span>
+                    <strong>{currentUser?.email}</strong>
+                  </div>
+
+                  <div>
+                    <span>Account ID</span>
+                    <strong>#{currentUser?.user_id}</strong>
+                  </div>
+
+                  <div>
+                    <span>Authentication</span>
+                    <strong>JWT authentication</strong>
+                  </div>
+
+                  <div>
+                    <span>Session status</span>
+                    <strong>Active</strong>
+                  </div>
+
+                </div>
+
+              </div>
+
+
+              <div className="panel settings-panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>System information</h2>
+                    <p>MotorGuard application configuration</p>
+                  </div>
+
+                  <Settings size={22} color="#60a5fa" />
+                </div>
+
+                <div className="settings-list">
+
+                  <div>
+                    <span>AI model</span>
+                    <strong>XGBoost</strong>
+                  </div>
+
+                  <div>
+                    <span>Decision threshold</span>
+                    <strong>55%</strong>
+                  </div>
+
+                  <div>
+                    <span>Backend framework</span>
+                    <strong>FastAPI</strong>
+                  </div>
+
+                  <div>
+                    <span>Database</span>
+                    <strong>PostgreSQL / SQLite local</strong>
+                  </div>
+
+                  <div>
+                    <span>Frontend framework</span>
+                    <strong>React + Vite</strong>
+                  </div>
+
+                </div>
+
+              </div>
+
+
+              <div className="panel settings-panel">
+
+                <div className="panel-heading">
+                  <div>
+                    <h2>Account session</h2>
+                    <p>End your current MotorGuard session.</p>
+                  </div>
+
+                  <LogOut size={22} color="#60a5fa" />
+                </div>
+
+                <button
+                  className="predict-button"
+                  style={{
+                    background: "linear-gradient(110deg, #991b1b, #7f1d1d)",
+                    borderColor: "#b91c1c",
+                    maxWidth: 250,
+                  }}
+                  onClick={handleLogout}
+                >
+                  <LogOut size={17} />
+                  Log out
+                </button>
+
+              </div>
+
+            </>
+          )}
+
+        </section>
+
+
+        {/* FOOTER */}
 
         <footer className="app-footer">
-          <span>MotorGuard Predictive Maintenance System</span>
-          <span>AI-powered machine monitoring</span>
+          <span>MotorGuard AI Predictive Maintenance</span>
+          <span>Powered by XGBoost and FastAPI</span>
         </footer>
 
       </main>
 
     </div>
-
   );
-
 }
 
 export default App;
