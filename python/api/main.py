@@ -66,6 +66,7 @@ app = FastAPI(
 # 3. CORS CONFIGURATION
 # ==========================================
 
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
