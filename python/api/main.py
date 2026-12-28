@@ -1,5 +1,8 @@
 
 from pathlib import Path
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from python.api.storage_routes import router as storage_router
 
 import joblib
 import pandas as pd
@@ -7,22 +10,11 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
-from pydantic import BaseModel, Field, EmailStr
-from sqlalchemy.orm import Session
+from firebase_admin import db
 
-from python.api.database import (
-    User,
-    Prediction,
-    get_db,
-)
-
-from python.api.auth import (
-    hash_password,
-    verify_password,
-    create_access_token,
-    get_current_user,
-)
+from python.api.auth import get_current_user, get_firebase_app
 
 from python.api.report_generator import (
     generate_individual_report,
@@ -46,7 +38,7 @@ scaler = joblib.load(SCALER_PATH)
 threshold_data = joblib.load(THRESHOLD_PATH)
 
 if isinstance(threshold_data, dict):
-    THRESHOLD = threshold_data.get("best_threshold", 0.55)
+    THRESHOLD = float(threshold_data.get("best_threshold", 0.55))
 else:
     THRESHOLD = float(threshold_data)
 
@@ -58,14 +50,14 @@ else:
 app = FastAPI(
     title="MotorGuard API",
     description="AI-powered predictive maintenance system",
-    version="2.0.0",
+    version="3.0.0",
 )
 
+app.include_router(storage_router)
 
 # ==========================================
 # 3. CORS CONFIGURATION
 # ==========================================
-
 
 app.add_middleware(
     CORSMiddleware,
@@ -83,11 +75,107 @@ app.add_middleware(
 
 
 # ==========================================
-# 4. INPUT VALIDATION AND AUTH SCHEMAS
+# 4. FIREBASE DATABASE HELPERS
+# ==========================================
+
+def get_user_predictions_reference(uid: str):
+    """
+    Return the authenticated user's prediction history location.
+    """
+
+    get_firebase_app()
+
+    return db.reference(f"users/{uid}/predictions")
+
+
+def get_prediction_datetime(value):
+    if not value:
+        return datetime.now(timezone.utc)
+
+    try:
+        parsed = datetime.fromisoformat(
+            str(value).replace("Z", "+00:00")
+        )
+
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+
+        return parsed
+
+    except (ValueError, TypeError):
+        return datetime.now(timezone.utc)
+
+
+def prediction_to_object(record):
+    """
+    Convert a Firebase JSON record into an object compatible
+    with the existing PDF report generator.
+    """
+
+    return SimpleNamespace(
+        id=record.get("id"),
+        air_temperature=float(record.get("air_temperature", 0)),
+        process_temperature=float(record.get("process_temperature", 0)),
+        rotational_speed=float(record.get("rotational_speed", 0)),
+        torque=float(record.get("torque", 0)),
+        tool_wear=float(record.get("tool_wear", 0)),
+        machine_type=record.get("machine_type", ""),
+        failure_probability=float(record.get("failure_probability", 0)),
+        prediction=int(record.get("prediction", 0)),
+        status=record.get("status", ""),
+        created_at=get_prediction_datetime(record.get("created_at")),
+    )
+
+
+def serialize_prediction(record):
+    created_at = get_prediction_datetime(record.get("created_at"))
+
+    probability = float(record.get("failure_probability", 0))
+
+    return {
+        "id": record.get("id"),
+        "air_temperature": record.get("air_temperature"),
+        "process_temperature": record.get("process_temperature"),
+        "rotational_speed": record.get("rotational_speed"),
+        "torque": record.get("torque"),
+        "tool_wear": record.get("tool_wear"),
+        "machine_type": record.get("machine_type"),
+        "failure_probability": probability,
+        "failure_probability_percent": round(probability * 100, 2),
+        "prediction": record.get("prediction"),
+        "status": record.get("status"),
+        "created_at": created_at.isoformat(),
+    }
+
+
+def get_user_prediction_records(uid: str):
+    reference = get_user_predictions_reference(uid)
+    records = reference.get()
+
+    if not records:
+        return []
+
+    result = []
+
+    for key, value in records.items():
+        if isinstance(value, dict):
+            item = dict(value)
+            item["id"] = key
+            result.append(item)
+
+    result.sort(
+        key=lambda item: item.get("created_at", ""),
+        reverse=True,
+    )
+
+    return result
+
+
+# ==========================================
+# 5. INPUT VALIDATION
 # ==========================================
 
 class MachineData(BaseModel):
-
     air_temperature: float = Field(ge=250, le=350)
     process_temperature: float = Field(ge=250, le=400)
 
@@ -98,25 +186,8 @@ class MachineData(BaseModel):
     machine_type: str = Field(pattern=r"^[LMH]$")
 
 
-class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-
-
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
-
-
-class AuthResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    user_id: int
-    email: str
-
-
 # ==========================================
-# 5. HELPER FUNCTIONS
+# 6. MODEL HELPER FUNCTIONS
 # ==========================================
 
 def prepare_input(data: MachineData):
@@ -154,7 +225,17 @@ def prepare_input(data: MachineData):
     input_data["Type_L"] = 1 if data.machine_type == "L" else 0
     input_data["Type_M"] = 1 if data.machine_type == "M" else 0
 
-    return input_data
+    expected_features = [
+        "Air temperature (K)",
+        "Process temperature (K)",
+        "Rotational speed (rpm)",
+        "Torque (Nm)",
+        "Tool wear (min)",
+        "Type_L",
+        "Type_M",
+    ]
+
+    return input_data[expected_features]
 
 
 def get_recommendation(prediction):
@@ -171,28 +252,8 @@ def get_recommendation(prediction):
     )
 
 
-def serialize_prediction(record):
-
-    return {
-        "id": record.id,
-        "air_temperature": record.air_temperature,
-        "process_temperature": record.process_temperature,
-        "rotational_speed": record.rotational_speed,
-        "torque": record.torque,
-        "tool_wear": record.tool_wear,
-        "machine_type": record.machine_type,
-        "failure_probability": record.failure_probability,
-        "failure_probability_percent": round(
-            record.failure_probability * 100, 2
-        ),
-        "prediction": record.prediction,
-        "status": record.status,
-        "created_at": record.created_at.isoformat(),
-    }
-
-
 # ==========================================
-# 6. HOME ROUTE
+# 7. HOME ROUTE
 # ==========================================
 
 @app.get("/")
@@ -200,13 +261,15 @@ def home():
 
     return {
         "message": "Welcome to MotorGuard API",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "status": "Running",
+        "database": "Firebase Realtime Database",
+        "authentication": "Firebase Authentication",
     }
 
 
 # ==========================================
-# 7. HEALTH CHECK
+# 8. HEALTH CHECK
 # ==========================================
 
 @app.get("/health")
@@ -221,136 +284,35 @@ def health_check():
 
 
 # ==========================================
-# 8. USER REGISTRATION
-# ==========================================
-
-@app.post("/auth/register", response_model=AuthResponse)
-def register_user(
-    data: RegisterRequest,
-    db: Session = Depends(get_db),
-):
-
-    email = str(data.email).strip().lower()
-
-    existing_user = db.query(User).filter(
-        User.email == email
-    ).first()
-
-    if existing_user:
-        raise HTTPException(
-            status_code=409,
-            detail="An account with this email already exists.",
-        )
-
-    user = User(
-        email=email,
-        hashed_password=hash_password(data.password),
-    )
-
-    try:
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-
-    except Exception:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Could not create account. Please try again.",
-        )
-
-    token = create_access_token(user.id)
-
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user_id": user.id,
-        "email": user.email,
-    }
-
-
-# ==========================================
-# 9. USER LOGIN
-# ==========================================
-
-@app.post("/auth/login", response_model=AuthResponse)
-def login_user(
-    data: LoginRequest,
-    db: Session = Depends(get_db),
-):
-
-    email = str(data.email).strip().lower()
-
-    user = db.query(User).filter(
-        User.email == email
-    ).first()
-
-    if not user or not verify_password(
-        data.password,
-        user.hashed_password,
-    ):
-        raise HTTPException(
-            status_code=401,
-            detail="Incorrect email or password.",
-        )
-
-    if not user.is_active:
-        raise HTTPException(
-            status_code=403,
-            detail="This account has been disabled.",
-        )
-
-    token = create_access_token(user.id)
-
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user_id": user.id,
-        "email": user.email,
-    }
-
-
-# ==========================================
-# 10. GET CURRENT USER
+# 9. GET CURRENT FIREBASE USER
 # ==========================================
 
 @app.get("/auth/me")
 def get_my_account(
-    current_user: User = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
 ):
 
     return {
-        "user_id": current_user.id,
-        "email": current_user.email,
+        "user_id": current_user["uid"],
+        "email": current_user.get("email"),
     }
 
 
 # ==========================================
-# 11. MACHINE FAILURE PREDICTION
+# 10. MACHINE FAILURE PREDICTION
 # ==========================================
 
 @app.post("/predict")
 def predict_machine_failure(
     data: MachineData,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
 ):
 
     try:
 
+        uid = current_user["uid"]
+
         input_data = prepare_input(data)
-
-        expected_features = [
-            "Air temperature (K)",
-            "Process temperature (K)",
-            "Rotational speed (rpm)",
-            "Torque (Nm)",
-            "Tool wear (min)",
-            "Type_L",
-            "Type_M",
-        ]
-
-        input_data = input_data[expected_features]
 
         probability = float(
             model.predict_proba(input_data)[0][1]
@@ -358,7 +320,7 @@ def predict_machine_failure(
 
         prediction = int(probability >= THRESHOLD)
 
-        status = (
+        prediction_status = (
             "Potential Failure"
             if prediction == 1
             else "Normal Operation"
@@ -366,43 +328,44 @@ def predict_machine_failure(
 
         recommendation = get_recommendation(prediction)
 
-        # Save prediction under the logged-in user.
-        new_record = Prediction(
-            user_id=current_user.id,
-            air_temperature=data.air_temperature,
-            process_temperature=data.process_temperature,
-            rotational_speed=data.rotational_speed,
-            torque=data.torque,
-            tool_wear=data.tool_wear,
-            machine_type=data.machine_type,
-            failure_probability=probability,
-            prediction=prediction,
-            status=status,
-        )
+        created_at = datetime.now(timezone.utc).isoformat()
 
-        db.add(new_record)
-        db.commit()
-        db.refresh(new_record)
+        # Create a unique Firebase record.
+        reference = get_user_predictions_reference(uid).push()
+
+        record = {
+            "id": reference.key,
+            "air_temperature": data.air_temperature,
+            "process_temperature": data.process_temperature,
+            "rotational_speed": data.rotational_speed,
+            "torque": data.torque,
+            "tool_wear": data.tool_wear,
+            "machine_type": data.machine_type,
+            "failure_probability": probability,
+            "prediction": prediction,
+            "status": prediction_status,
+            "created_at": created_at,
+        }
+
+        reference.set(record)
 
         return {
-            "id": new_record.id,
+            "id": reference.key,
             "prediction": prediction,
-            "status": status,
+            "status": prediction_status,
             "failure_probability": probability,
             "failure_probability_percent": round(
                 probability * 100, 2
             ),
             "threshold": THRESHOLD,
             "recommendation": recommendation,
-            "created_at": new_record.created_at.isoformat(),
+            "created_at": created_at,
         }
 
     except HTTPException:
         raise
 
     except Exception as error:
-
-        db.rollback()
 
         print(f"Prediction error: {error}")
 
@@ -413,14 +376,13 @@ def predict_machine_failure(
 
 
 # ==========================================
-# 12. GET LOGGED-IN USER'S PREDICTIONS
+# 11. GET LOGGED-IN USER'S PREDICTIONS
 # ==========================================
 
 @app.get("/predictions")
 def get_predictions(
     limit: int = 100,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
 ):
 
     if limit < 1 or limit > 500:
@@ -429,81 +391,102 @@ def get_predictions(
             detail="Limit must be between 1 and 500.",
         )
 
-    records = (
-        db.query(Prediction)
-        .filter(Prediction.user_id == current_user.id)
-        .order_by(Prediction.created_at.desc())
-        .limit(limit)
-        .all()
-    )
+    try:
 
-    return {
-        "total_returned": len(records),
-        "predictions": [
-            serialize_prediction(record)
-            for record in records
-        ],
-    }
+        records = get_user_prediction_records(
+            current_user["uid"]
+        )
+
+        records = records[:limit]
+
+        return {
+            "total_returned": len(records),
+            "predictions": [
+                serialize_prediction(record)
+                for record in records
+            ],
+        }
+
+    except Exception as error:
+
+        print(f"History retrieval error: {error}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not retrieve prediction history.",
+        )
 
 
 # ==========================================
-# 13. GET ONE USER-OWNED PREDICTION
+# 12. GET ONE USER-OWNED PREDICTION
 # ==========================================
 
 @app.get("/predictions/{prediction_id}")
 def get_prediction(
-    prediction_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    prediction_id: str,
+    current_user: dict = Depends(get_current_user),
 ):
 
-    record = (
-        db.query(Prediction)
-        .filter(
-            Prediction.id == prediction_id,
-            Prediction.user_id == current_user.id,
-        )
-        .first()
-    )
+    try:
 
-    if record is None:
+        reference = get_user_predictions_reference(
+            current_user["uid"]
+        )
+
+        record = reference.child(prediction_id).get()
+
+        if not record:
+            raise HTTPException(
+                status_code=404,
+                detail="Prediction record not found.",
+            )
+
+        record["id"] = prediction_id
+
+        return serialize_prediction(record)
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+
+        print(f"Prediction retrieval error: {error}")
+
         raise HTTPException(
-            status_code=404,
-            detail="Prediction record not found.",
+            status_code=500,
+            detail="Could not retrieve prediction.",
         )
-
-    return serialize_prediction(record)
 
 
 # ==========================================
-# 14. DOWNLOAD INDIVIDUAL PDF REPORT
+# 13. DOWNLOAD INDIVIDUAL PDF REPORT
 # ==========================================
 
 @app.get("/reports/predictions/{prediction_id}/pdf")
 def download_individual_report(
-    prediction_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    prediction_id: str,
+    current_user: dict = Depends(get_current_user),
 ):
-
-    record = (
-        db.query(Prediction)
-        .filter(
-            Prediction.id == prediction_id,
-            Prediction.user_id == current_user.id,
-        )
-        .first()
-    )
-
-    if record is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Prediction record not found.",
-        )
 
     try:
 
-        pdf_file = generate_individual_report(record)
+        reference = get_user_predictions_reference(
+            current_user["uid"]
+        )
+
+        record = reference.child(prediction_id).get()
+
+        if not record:
+            raise HTTPException(
+                status_code=404,
+                detail="Prediction record not found.",
+            )
+
+        record["id"] = prediction_id
+
+        report_record = prediction_to_object(record)
+
+        pdf_file = generate_individual_report(report_record)
 
         return StreamingResponse(
             iter([pdf_file]),
@@ -514,6 +497,9 @@ def download_individual_report(
                 )
             },
         )
+
+    except HTTPException:
+        raise
 
     except Exception as error:
 
@@ -526,31 +512,32 @@ def download_individual_report(
 
 
 # ==========================================
-# 15. DOWNLOAD USER'S HISTORICAL PDF REPORT
+# 14. DOWNLOAD USER'S HISTORICAL PDF REPORT
 # ==========================================
 
 @app.get("/reports/history/pdf")
 def download_historical_report(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
 ):
-
-    records = (
-        db.query(Prediction)
-        .filter(Prediction.user_id == current_user.id)
-        .order_by(Prediction.created_at.desc())
-        .all()
-    )
-
-    if not records:
-        raise HTTPException(
-            status_code=404,
-            detail="There are no prediction records to include in the report.",
-        )
 
     try:
 
-        pdf_file = generate_historical_report(records)
+        records = get_user_prediction_records(
+            current_user["uid"]
+        )
+
+        if not records:
+            raise HTTPException(
+                status_code=404,
+                detail="There are no prediction records to include in the report.",
+            )
+
+        report_records = [
+            prediction_to_object(record)
+            for record in records
+        ]
+
+        pdf_file = generate_historical_report(report_records)
 
         return StreamingResponse(
             iter([pdf_file]),
@@ -561,6 +548,9 @@ def download_historical_report(
                 )
             },
         )
+
+    except HTTPException:
+        raise
 
     except Exception as error:
 

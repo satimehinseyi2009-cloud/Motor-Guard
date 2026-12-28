@@ -8,13 +8,10 @@ import {
   Cpu,
   FileText,
   Settings,
-  Bell,
   Search,
   AlertTriangle,
   CheckCircle2,
   Gauge,
-  Thermometer,
-  RotateCw,
   Wrench,
   ArrowUpRight,
   Download,
@@ -42,6 +39,14 @@ import {
   Tooltip,
 } from "recharts";
 
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+} from "firebase/auth";
+
+import { auth } from "./firebase";
 import "./App.css";
 
 const API_URL =
@@ -124,12 +129,12 @@ function AuthScreen({
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder={
-                  isRegister ? "At least 8 characters" : "Your password"
+                  isRegister ? "At least 6 characters" : "Your password"
                 }
                 autoComplete={
                   isRegister ? "new-password" : "current-password"
                 }
-                minLength={isRegister ? 8 : 1}
+                minLength={isRegister ? 6 : 1}
                 maxLength={128}
                 required
               />
@@ -194,7 +199,8 @@ function HealthGauge({ failureProbability = 0 }) {
     Math.min(100, 100 - failureProbability)
   );
 
-  const riskColor = failureProbability >= 55 ? "#ef4444" : "#22c55e";
+  const riskColor =
+    failureProbability >= 55 ? "#ef4444" : "#22c55e";
 
   return (
     <div className="health-gauge">
@@ -288,7 +294,9 @@ function StatCard({ title, value, description, icon: Icon }) {
 
 function App() {
 
-  /* AUTHENTICATION */
+  /* ==========================================
+     FIREBASE AUTHENTICATION STATE
+  ========================================== */
 
   const [token, setToken] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
@@ -303,7 +311,9 @@ function App() {
   const [authError, setAuthError] = useState("");
 
 
-  /* APPLICATION */
+  /* ==========================================
+     APPLICATION STATE
+  ========================================== */
 
   const [activePage, setActivePage] = useState("Overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -330,70 +340,113 @@ function App() {
   const [searchTerm, setSearchTerm] = useState("");
 
 
-  /* AUTHENTICATED REQUEST HEADERS */
+  /* ==========================================
+     FIREBASE TOKEN HEADERS
+  ========================================== */
 
-  const getAuthHeaders = useCallback(
-    () => ({
-      Authorization: `Bearer ${token}`,
-    }),
-    [token]
-  );
+  const getAuthHeaders = useCallback(async () => {
+    const user = auth.currentUser;
 
-
-  /* LOGOUT */
-
-  const handleLogout = () => {
-    window.localStorage.removeItem("motorguard_token");
-
-    setToken(null);
-    setCurrentUser(null);
-
-    setHistory([]);
-    setResult(null);
-
-    setError("");
-    setReportError("");
-    setAuthError("");
-
-    setAuthEmail("");
-    setAuthPassword("");
-    setAuthMode("login");
-    setActivePage("Overview");
-  };
-
-
-  /* VALIDATE SAVED SESSION */
-
-  useEffect(() => {
-    const savedToken = window.localStorage.getItem("motorguard_token");
-
-    if (!savedToken) {
-      setAuthChecking(false);
-      return;
+    if (!user) {
+      throw new Error("You are not logged in.");
     }
 
-    axios
-      .get(`${API_URL}/auth/me`, {
-        headers: {
-          Authorization: `Bearer ${savedToken}`,
-        },
-      })
-      .then((response) => {
-        setToken(savedToken);
-        setCurrentUser(response.data);
-      })
-      .catch(() => {
-        window.localStorage.removeItem("motorguard_token");
-        setToken(null);
-        setCurrentUser(null);
-      })
-      .finally(() => {
-        setAuthChecking(false);
-      });
+    const freshToken = await user.getIdToken();
+
+    return {
+      Authorization: `Bearer ${freshToken}`,
+    };
   }, []);
 
 
-  /* LOGIN AND REGISTRATION */
+  /* ==========================================
+     FIREBASE SESSION LISTENER
+  ========================================== */
+
+  useEffect(() => {
+    let active = true;
+
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      async (user) => {
+        if (!active) return;
+
+        if (user) {
+          try {
+            const idToken = await user.getIdToken();
+
+            if (!active) return;
+
+            setToken(idToken);
+
+            setCurrentUser({
+              user_id: user.uid,
+              email: user.email,
+            });
+
+          } catch (error) {
+            console.error("Firebase session error:", error);
+
+            if (!active) return;
+
+            setToken(null);
+            setCurrentUser(null);
+          }
+
+        } else {
+          setToken(null);
+          setCurrentUser(null);
+          setHistory([]);
+          setResult(null);
+        }
+
+        if (active) {
+          setAuthChecking(false);
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+
+  /* ==========================================
+     FIREBASE LOGOUT
+  ========================================== */
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+
+      setToken(null);
+      setCurrentUser(null);
+
+      setHistory([]);
+      setResult(null);
+
+      setError("");
+      setReportError("");
+      setAuthError("");
+
+      setAuthEmail("");
+      setAuthPassword("");
+      setAuthMode("login");
+      setActivePage("Overview");
+
+    } catch (error) {
+      console.error("Logout failed:", error);
+
+      setAuthError("Unable to log out. Please try again.");
+    }
+  };
+
+
+  /* ==========================================
+     FIREBASE LOGIN AND REGISTRATION
+  ========================================== */
 
   const handleAuthSubmit = async (event) => {
     event.preventDefault();
@@ -401,31 +454,22 @@ function App() {
     setAuthLoading(true);
     setAuthError("");
 
-    const endpoint =
-      authMode === "register" ? "/auth/register" : "/auth/login";
-
     try {
-      const response = await axios.post(
-        `${API_URL}${endpoint}`,
-        {
-          email: authEmail.trim(),
-          password: authPassword,
-        }
-      );
+      const email = authEmail.trim().toLowerCase();
 
-      const receivedToken = response.data.access_token;
-
-      window.localStorage.setItem(
-        "motorguard_token",
-        receivedToken
-      );
-
-      setToken(receivedToken);
-
-      setCurrentUser({
-        user_id: response.data.user_id,
-        email: response.data.email,
-      });
+      if (authMode === "register") {
+        await createUserWithEmailAndPassword(
+          auth,
+          email,
+          authPassword
+        );
+      } else {
+        await signInWithEmailAndPassword(
+          auth,
+          email,
+          authPassword
+        );
+      }
 
       setAuthPassword("");
       setHistory([]);
@@ -433,20 +477,57 @@ function App() {
       setError("");
 
     } catch (err) {
+      console.error("Firebase authentication error:", err);
+
+      const messages = {
+        "auth/email-already-in-use":
+          "This email already has an account. Please log in.",
+
+        "auth/invalid-email":
+          "Please enter a valid email address.",
+
+        "auth/weak-password":
+          "Your password must contain at least 6 characters.",
+
+        "auth/invalid-credential":
+          "Incorrect email or password.",
+
+        "auth/user-not-found":
+          "No account exists with this email. Please register.",
+
+        "auth/wrong-password":
+          "Incorrect password. Please try again.",
+
+        "auth/too-many-requests":
+          "Too many attempts. Please try again later.",
+
+        "auth/network-request-failed":
+          "Network error. Check your internet connection.",
+
+        "auth/operation-not-allowed":
+          "Email and password authentication is not enabled.",
+
+        "auth/invalid-api-key":
+          "Firebase configuration is invalid. Check your frontend environment variables.",
+      };
+
       setAuthError(
-        err.response?.data?.detail ||
-        "Unable to authenticate. Please check your details and try again."
+        messages[err.code] ||
+        "Unable to authenticate. Please try again."
       );
+
     } finally {
       setAuthLoading(false);
     }
   };
 
 
-  /* FETCH PREDICTION HISTORY */
+  /* ==========================================
+     FETCH PREDICTION HISTORY
+  ========================================== */
 
   const fetchHistory = useCallback(async () => {
-    if (!token) {
+    if (!auth.currentUser) {
       setHistory([]);
       return;
     }
@@ -457,7 +538,7 @@ function App() {
       const response = await axios.get(
         `${API_URL}/predictions?limit=100`,
         {
-          headers: getAuthHeaders(),
+          headers: await getAuthHeaders(),
         }
       );
 
@@ -467,12 +548,13 @@ function App() {
       console.error("History loading failed:", err);
 
       if (err.response?.status === 401) {
-        handleLogout();
+        await handleLogout();
       }
+
     } finally {
       setHistoryLoading(false);
     }
-  }, [token, getAuthHeaders]);
+  }, [getAuthHeaders]);
 
 
   useEffect(() => {
@@ -482,7 +564,9 @@ function App() {
   }, [token, authChecking, fetchHistory]);
 
 
-  /* FORM HANDLING */
+  /* ==========================================
+     FORM HANDLING
+  ========================================== */
 
   const handleInputChange = (event) => {
     const { name, value } = event.target;
@@ -494,12 +578,14 @@ function App() {
   };
 
 
-  /* MACHINE FAILURE PREDICTION */
+  /* ==========================================
+     MACHINE FAILURE PREDICTION
+  ========================================== */
 
   const handlePrediction = async (event) => {
     event.preventDefault();
 
-    if (!token) return;
+    if (!auth.currentUser) return;
 
     setLoading(true);
     setError("");
@@ -519,7 +605,7 @@ function App() {
         `${API_URL}/predict`,
         payload,
         {
-          headers: getAuthHeaders(),
+          headers: await getAuthHeaders(),
         }
       );
 
@@ -531,23 +617,26 @@ function App() {
       console.error("Prediction error:", err);
 
       if (err.response?.status === 401) {
-        handleLogout();
+        await handleLogout();
       } else {
         setError(
           err.response?.data?.detail ||
           "Unable to complete prediction. Please check your backend connection."
         );
       }
+
     } finally {
       setLoading(false);
     }
   };
 
 
-  /* PDF DOWNLOAD */
+  /* ==========================================
+     PDF REPORT DOWNLOAD
+  ========================================== */
 
   const downloadReport = async (url, filename) => {
-    if (!token) return;
+    if (!auth.currentUser) return;
 
     setReportLoading(true);
     setReportError("");
@@ -557,7 +646,7 @@ function App() {
         `${API_URL}${url}`,
         {
           responseType: "blob",
-          headers: getAuthHeaders(),
+          headers: await getAuthHeaders(),
         }
       );
 
@@ -582,34 +671,38 @@ function App() {
       console.error("Report download failed:", err);
 
       if (err.response?.status === 401) {
-        handleLogout();
+        await handleLogout();
       } else {
         setReportError(
           "Could not download the report. Please try again."
         );
       }
+
     } finally {
       setReportLoading(false);
     }
   };
 
 
-  /* DASHBOARD CALCULATIONS */
+  /* ==========================================
+     DASHBOARD CALCULATIONS
+  ========================================== */
 
   const totalPredictions = history.length;
 
   const failureCount = history.filter(
-    (item) => item.prediction === 1
+    (item) => Number(item.prediction) === 1
   ).length;
 
   const normalCount = history.filter(
-    (item) => item.prediction === 0
+    (item) => Number(item.prediction) === 0
   ).length;
 
   const averageRisk =
     totalPredictions > 0
       ? history.reduce(
-          (sum, item) => sum + Number(item.failure_probability || 0),
+          (sum, item) =>
+            sum + Number(item.failure_probability || 0),
           0
         ) / totalPredictions
       : 0;
@@ -622,7 +715,9 @@ function App() {
     .map((item, index) => ({
       name: `Test ${index + 1}`,
       risk: Number(
-        (Number(item.failure_probability || 0) * 100).toFixed(2)
+        (
+          Number(item.failure_probability || 0) * 100
+        ).toFixed(2)
       ),
     }));
 
@@ -637,7 +732,9 @@ function App() {
   });
 
 
-  /* LOADING SCREEN */
+  /* ==========================================
+     LOADING SCREEN
+  ========================================== */
 
   if (authChecking) {
     return (
@@ -651,9 +748,11 @@ function App() {
   }
 
 
-  /* LOGIN SCREEN */
+  /* ==========================================
+     LOGIN SCREEN
+  ========================================== */
 
-  if (!token) {
+  if (!token || !currentUser) {
     return (
       <AuthScreen
         mode={authMode}
@@ -673,7 +772,9 @@ function App() {
   }
 
 
-  /* NAVIGATION */
+  /* ==========================================
+     NAVIGATION
+  ========================================== */
 
   const navigation = [
     {
@@ -694,18 +795,31 @@ function App() {
   ];
 
 
-  /* PAGE DESCRIPTIONS */
+  /* ==========================================
+     PAGE DESCRIPTIONS
+  ========================================== */
 
   const pageDescriptions = {
-    Overview: "Monitor machine health and predictive maintenance activity.",
-    Predictions: "Assess machine operating conditions and estimate failure risk.",
-    Analytics: "Explore trends and statistics from your machine assessments.",
-    Reports: "Generate and download your machine assessment reports.",
-    Settings: "Manage your account and view system information.",
+    Overview:
+      "Monitor machine health and predictive maintenance activity.",
+
+    Predictions:
+      "Assess machine operating conditions and estimate failure risk.",
+
+    Analytics:
+      "Explore trends and statistics from your machine assessments.",
+
+    Reports:
+      "Generate and download your machine assessment reports.",
+
+    Settings:
+      "Manage your account and view system information.",
   };
 
 
-  /* MAIN APPLICATION */
+  /* ==========================================
+     MAIN APPLICATION
+  ========================================== */
 
   return (
     <div className="app-container">
@@ -778,6 +892,7 @@ function App() {
               </nav>
 
               <div style={{ height: 25 }} />
+
             </div>
           ))}
 
@@ -961,6 +1076,7 @@ function App() {
                                 stopColor="#3b82f6"
                                 stopOpacity={0.35}
                               />
+
                               <stop
                                 offset="95%"
                                 stopColor="#3b82f6"
@@ -978,7 +1094,10 @@ function App() {
                           <YAxis domain={[0, 100]} unit="%" />
 
                           <Tooltip
-                            formatter={(value) => [`${value}%`, "Failure risk"]}
+                            formatter={(value) => [
+                              `${value}%`,
+                              "Failure risk",
+                            ]}
                           />
 
                           <Area
@@ -997,7 +1116,9 @@ function App() {
                     <div className="empty-state">
                       <Activity size={34} />
                       <h3>No prediction data yet</h3>
-                      <p>Run your first machine assessment to see your risk trend.</p>
+                      <p>
+                        Run your first machine assessment to see your risk trend.
+                      </p>
                     </div>
                   )}
 
@@ -1019,18 +1140,20 @@ function App() {
                     <>
                       <HealthGauge
                         failureProbability={
-                          Number(latestPrediction.failure_probability || 0) * 100
+                          Number(
+                            latestPrediction.failure_probability || 0
+                          ) * 100
                         }
                       />
 
                       <div
                         className={`result-status ${
-                          latestPrediction.prediction === 1
+                          Number(latestPrediction.prediction) === 1
                             ? "failure-status"
                             : "normal-status"
                         }`}
                       >
-                        {latestPrediction.prediction === 1 ? (
+                        {Number(latestPrediction.prediction) === 1 ? (
                           <AlertTriangle size={23} />
                         ) : (
                           <CheckCircle2 size={23} />
@@ -1043,29 +1166,39 @@ function App() {
                       </div>
 
                       <div className="settings-list">
+
                         <div>
                           <span>Failure probability</span>
                           <strong>
-                            {(Number(latestPrediction.failure_probability || 0) * 100).toFixed(2)}%
+                            {(
+                              Number(
+                                latestPrediction.failure_probability || 0
+                              ) * 100
+                            ).toFixed(2)}%
                           </strong>
                         </div>
 
                         <div>
                           <span>Machine type</span>
-                          <strong>Type {latestPrediction.machine_type}</strong>
+                          <strong>
+                            Type {latestPrediction.machine_type}
+                          </strong>
                         </div>
 
                         <div>
                           <span>Prediction ID</span>
                           <strong>#{latestPrediction.id}</strong>
                         </div>
+
                       </div>
                     </>
                   ) : (
                     <div className="empty-state">
                       <Gauge size={35} />
                       <h3>No assessment available</h3>
-                      <p>Your latest machine assessment will appear here.</p>
+                      <p>
+                        Your latest machine assessment will appear here.
+                      </p>
                     </div>
                   )}
 
@@ -1099,6 +1232,7 @@ function App() {
                   </div>
                 ) : history.length > 0 ? (
                   <div className="table-wrapper">
+
                     <table>
                       <thead>
                         <tr>
@@ -1116,12 +1250,15 @@ function App() {
                             <td>#{item.id}</td>
                             <td>Type {item.machine_type}</td>
                             <td>
-                              {(Number(item.failure_probability || 0) * 100).toFixed(2)}%
+                              {(
+                                Number(item.failure_probability || 0) * 100
+                              ).toFixed(2)}%
                             </td>
+
                             <td>
                               <span
                                 className={`status-badge ${
-                                  item.prediction === 1
+                                  Number(item.prediction) === 1
                                     ? "badge-danger"
                                     : "badge-success"
                                 }`}
@@ -1129,23 +1266,30 @@ function App() {
                                 {item.status}
                               </span>
                             </td>
+
                             <td>
-                              {new Date(item.created_at).toLocaleDateString()}
+                              {new Date(
+                                item.created_at
+                              ).toLocaleDateString()}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
+
                   </div>
                 ) : (
                   <div className="empty-state">
                     <FileText size={32} />
                     <h3>No recent predictions</h3>
-                    <p>Your prediction history will appear here.</p>
+                    <p>
+                      Your prediction history will appear here.
+                    </p>
                   </div>
                 )}
 
               </div>
+
 
               <div style={{ marginTop: 20 }}>
                 <button
@@ -1191,6 +1335,7 @@ function App() {
                         <label htmlFor="air_temperature">
                           Air temperature (K)
                         </label>
+
                         <input
                           id="air_temperature"
                           type="number"
@@ -1208,6 +1353,7 @@ function App() {
                         <label htmlFor="process_temperature">
                           Process temperature (K)
                         </label>
+
                         <input
                           id="process_temperature"
                           type="number"
@@ -1225,6 +1371,7 @@ function App() {
                         <label htmlFor="rotational_speed">
                           Rotational speed (rpm)
                         </label>
+
                         <input
                           id="rotational_speed"
                           type="number"
@@ -1239,6 +1386,7 @@ function App() {
 
                       <div className="form-group">
                         <label htmlFor="torque">Torque (Nm)</label>
+
                         <input
                           id="torque"
                           type="number"
@@ -1254,6 +1402,7 @@ function App() {
 
                       <div className="form-group">
                         <label htmlFor="tool_wear">Tool wear (min)</label>
+
                         <input
                           id="tool_wear"
                           type="number"
@@ -1268,6 +1417,7 @@ function App() {
 
                       <div className="form-group">
                         <label htmlFor="machine_type">Machine type</label>
+
                         <select
                           id="machine_type"
                           name="machine_type"
@@ -1330,12 +1480,12 @@ function App() {
                     <>
                       <div
                         className={`result-status ${
-                          result.prediction === 1
+                          Number(result.prediction) === 1
                             ? "failure-status"
                             : "normal-status"
                         }`}
                       >
-                        {result.prediction === 1 ? (
+                        {Number(result.prediction) === 1 ? (
                           <AlertTriangle size={25} />
                         ) : (
                           <CheckCircle2 size={25} />
@@ -1343,23 +1493,31 @@ function App() {
 
                         <div>
                           <h3>{result.status}</h3>
-                          <span>Assessment completed successfully</span>
+                          <span>
+                            Assessment completed successfully
+                          </span>
                         </div>
                       </div>
 
                       <div className="health-gauge">
+
                         <div className="gauge-header">
                           <h3>Failure probability</h3>
                           <Gauge size={18} />
                         </div>
 
                         <div style={{ marginTop: 20 }}>
-                          <title style={{ fontSize: 35, fontWeight: 800 }}>
+                          <div
+                            style={{
+                              fontSize: 35,
+                              fontWeight: 800,
+                            }}
+                          >
                             {Number(
                               result.failure_probability_percent ??
                               Number(result.failure_probability || 0) * 100
                             ).toFixed(2)}%
-                          </title>
+                          </div>
                         </div>
 
                         <div
@@ -1384,34 +1542,42 @@ function App() {
                                   )
                                 )
                               )}%`,
-                              background: result.prediction === 1
-                                ? "#ef4444"
-                                : "#22c55e",
+                              background:
+                                Number(result.prediction) === 1
+                                  ? "#ef4444"
+                                  : "#22c55e",
                               borderRadius: 20,
                             }}
                           />
                         </div>
+
                       </div>
 
                       <div className="settings-list">
+
                         <div>
                           <span>Decision threshold</span>
-                          <strong>{(Number(result.threshold) * 100).toFixed(0)}%</strong>
+                          <strong>
+                            {(Number(result.threshold) * 100).toFixed(0)}%
+                          </strong>
                         </div>
 
                         <div>
                           <span>Prediction ID</span>
                           <strong>#{result.id}</strong>
                         </div>
+
                       </div>
 
                       <div className="recommendation-box">
+
                         <div className="recommendation-heading">
                           <Wrench size={17} />
                           <strong>Maintenance recommendation</strong>
                         </div>
 
                         <p>{result.recommendation}</p>
+
                       </div>
 
                       <button
@@ -1472,7 +1638,9 @@ function App() {
                       type="text"
                       placeholder="Search history..."
                       value={searchTerm}
-                      onChange={(event) => setSearchTerm(event.target.value)}
+                      onChange={(event) =>
+                        setSearchTerm(event.target.value)
+                      }
                     />
                   </div>
                 </div>
@@ -1484,6 +1652,7 @@ function App() {
                   </div>
                 ) : filteredHistory.length > 0 ? (
                   <div className="table-wrapper">
+
                     <table>
                       <thead>
                         <tr>
@@ -1500,13 +1669,17 @@ function App() {
                           <tr key={item.id}>
                             <td>#{item.id}</td>
                             <td>Type {item.machine_type}</td>
+
                             <td>
-                              {(Number(item.failure_probability || 0) * 100).toFixed(2)}%
+                              {(
+                                Number(item.failure_probability || 0) * 100
+                              ).toFixed(2)}%
                             </td>
+
                             <td>
                               <span
                                 className={`status-badge ${
-                                  item.prediction === 1
+                                  Number(item.prediction) === 1
                                     ? "badge-danger"
                                     : "badge-success"
                                 }`}
@@ -1514,19 +1687,25 @@ function App() {
                                 {item.status}
                               </span>
                             </td>
+
                             <td>
-                              {new Date(item.created_at).toLocaleString()}
+                              {new Date(
+                                item.created_at
+                              ).toLocaleString()}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
+
                   </div>
                 ) : (
                   <div className="empty-state">
                     <FileText size={30} />
                     <h3>No matching assessments</h3>
-                    <p>Try another search or run a new prediction.</p>
+                    <p>
+                      Try another search or run a new prediction.
+                    </p>
                   </div>
                 )}
 
@@ -1581,7 +1760,9 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <h2>Failure probability analysis</h2>
-                    <p>Risk distribution across your recent assessments</p>
+                    <p>
+                      Risk distribution across your recent assessments
+                    </p>
                   </div>
 
                   <Activity size={20} color="#60a5fa" />
@@ -1589,6 +1770,7 @@ function App() {
 
                 {chartData.length > 0 ? (
                   <div className="chart-container">
+
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={chartData}>
 
@@ -1601,7 +1783,10 @@ function App() {
                         <YAxis domain={[0, 100]} unit="%" />
 
                         <Tooltip
-                          formatter={(value) => [`${value}%`, "Failure risk"]}
+                          formatter={(value) => [
+                            `${value}%`,
+                            "Failure risk",
+                          ]}
                         />
 
                         <Bar
@@ -1612,12 +1797,15 @@ function App() {
 
                       </BarChart>
                     </ResponsiveContainer>
+
                   </div>
                 ) : (
                   <div className="empty-state">
                     <Activity size={34} />
                     <h3>No analytics available</h3>
-                    <p>Complete a machine assessment to generate analytics.</p>
+                    <p>
+                      Complete a machine assessment to generate analytics.
+                    </p>
                   </div>
                 )}
 
@@ -1629,7 +1817,9 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <h2>Assessment summary</h2>
-                    <p>Your personal machine monitoring statistics</p>
+                    <p>
+                      Your personal machine monitoring statistics
+                    </p>
                   </div>
                 </div>
 
@@ -1639,7 +1829,9 @@ function App() {
                     <span>Potential failure rate</span>
                     <strong>
                       {totalPredictions > 0
-                        ? ((failureCount / totalPredictions) * 100).toFixed(2)
+                        ? (
+                            (failureCount / totalPredictions) * 100
+                          ).toFixed(2)
                         : "0.00"}%
                     </strong>
                   </div>
@@ -1648,14 +1840,18 @@ function App() {
                     <span>Normal operation rate</span>
                     <strong>
                       {totalPredictions > 0
-                        ? ((normalCount / totalPredictions) * 100).toFixed(2)
+                        ? (
+                            (normalCount / totalPredictions) * 100
+                          ).toFixed(2)
                         : "0.00"}%
                     </strong>
                   </div>
 
                   <div>
                     <span>Average failure probability</span>
-                    <strong>{(averageRisk * 100).toFixed(2)}%</strong>
+                    <strong>
+                      {(averageRisk * 100).toFixed(2)}%
+                    </strong>
                   </div>
 
                   <div>
@@ -1739,11 +1935,18 @@ function App() {
                   ) : (
                     <Download size={17} />
                   )}
+
                   Download historical PDF
                 </button>
 
                 {totalPredictions === 0 && (
-                  <p style={{ color: "#94a3b8", fontSize: 11, marginTop: 12 }}>
+                  <p
+                    style={{
+                      color: "#94a3b8",
+                      fontSize: 11,
+                      marginTop: 12,
+                    }}
+                  >
                     Complete an assessment before downloading a historical report.
                   </p>
                 )}
@@ -1762,12 +1965,15 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <h2>Individual assessment reports</h2>
-                    <p>Download a PDF for a particular prediction.</p>
+                    <p>
+                      Download a PDF for a particular prediction.
+                    </p>
                   </div>
                 </div>
 
                 {history.length > 0 ? (
                   <div className="table-wrapper">
+
                     <table>
                       <thead>
                         <tr>
@@ -1784,10 +1990,11 @@ function App() {
                           <tr key={item.id}>
                             <td>#{item.id}</td>
                             <td>Type {item.machine_type}</td>
+
                             <td>
                               <span
                                 className={`status-badge ${
-                                  item.prediction === 1
+                                  Number(item.prediction) === 1
                                     ? "badge-danger"
                                     : "badge-success"
                                 }`}
@@ -1795,9 +2002,13 @@ function App() {
                                 {item.status}
                               </span>
                             </td>
+
                             <td>
-                              {(Number(item.failure_probability || 0) * 100).toFixed(2)}%
+                              {(
+                                Number(item.failure_probability || 0) * 100
+                              ).toFixed(2)}%
                             </td>
+
                             <td>
                               <button
                                 className="icon-button"
@@ -1817,12 +2028,15 @@ function App() {
                         ))}
                       </tbody>
                     </table>
+
                   </div>
                 ) : (
                   <div className="empty-state">
                     <FileText size={32} />
                     <h3>No reports available</h3>
-                    <p>Your individual assessment reports will appear here.</p>
+                    <p>
+                      Your individual assessment reports will appear here.
+                    </p>
                   </div>
                 )}
 
@@ -1844,7 +2058,9 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <h2>Account information</h2>
-                    <p>Your authenticated MotorGuard account</p>
+                    <p>
+                      Your authenticated MotorGuard account
+                    </p>
                   </div>
 
                   <User size={22} color="#60a5fa" />
@@ -1859,12 +2075,12 @@ function App() {
 
                   <div>
                     <span>Account ID</span>
-                    <strong>#{currentUser?.user_id}</strong>
+                    <strong>{currentUser?.user_id}</strong>
                   </div>
 
                   <div>
                     <span>Authentication</span>
-                    <strong>JWT authentication</strong>
+                    <strong>Firebase Authentication</strong>
                   </div>
 
                   <div>
@@ -1882,7 +2098,9 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <h2>System information</h2>
-                    <p>MotorGuard application configuration</p>
+                    <p>
+                      MotorGuard application configuration
+                    </p>
                   </div>
 
                   <Settings size={22} color="#60a5fa" />
@@ -1907,7 +2125,7 @@ function App() {
 
                   <div>
                     <span>Database</span>
-                    <strong>PostgreSQL / SQLite local</strong>
+                    <strong>Firebase Realtime Database</strong>
                   </div>
 
                   <div>
@@ -1925,7 +2143,9 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <h2>Account session</h2>
-                    <p>End your current MotorGuard session.</p>
+                    <p>
+                      End your current MotorGuard session.
+                    </p>
                   </div>
 
                   <LogOut size={22} color="#60a5fa" />

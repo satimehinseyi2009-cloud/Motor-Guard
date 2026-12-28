@@ -34,3 +34,4 @@ uploads/
 
 # Jupyter
 .ipynb_checkpoints/
+/secrets/
